@@ -216,6 +216,8 @@ describe('POST /api/generate-classroom', () => {
         id: expect.stringMatching(/^run-/),
         maxActiveRunsPerOwner: 2,
         maxWaitingRunsPerOwner: 10,
+        // Without a stored profile the prepared input is the request's.
+        prepared: expect.not.objectContaining({ learnerProfile: expect.anything() }),
       },
     );
     expect(mocks.wakeGenerationRunner).toHaveBeenCalledTimes(1);
