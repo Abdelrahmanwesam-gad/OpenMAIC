@@ -308,6 +308,19 @@ export interface CourseEditStore<TScene extends SceneLike> {
   editDocument(stageId: string, edit: CourseEdit<TScene>): Promise<void>;
 }
 
+export interface CourseChangeStore<TScene extends SceneLike, TStage extends Stage> {
+  /**
+   * Read the current document and save what `change` makes of it, in one
+   * transaction that holds the course's ownership row, so nothing another writer
+   * saves is lost in between. `change` may run again and must not wait for
+   * anything; null leaves the course as it is. Answers what was saved, or null.
+   */
+  changeDocument(
+    stageId: string,
+    change: (document: MaicDocument<TScene, TStage>) => MaicDocument<TScene, TStage> | null,
+  ): Promise<MaicDocument<TScene, TStage> | null>;
+}
+
 /** The stage row alone, without the course's scenes. */
 export interface StageRowStore<TStage extends Stage> {
   /**
@@ -618,6 +631,23 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         }
         await after?.(queryable, next !== null);
         return next !== null;
+      }),
+    );
+  }
+
+  changeDocument(
+    stageId: string,
+    change: (document: MaicDocument<TScene, TStage>) => MaicDocument<TScene, TStage> | null,
+  ): Promise<MaicDocument<TScene, TStage> | null> {
+    return this.tagged({ stageId, mode: 'mutate', content: true }, () =>
+      this.runTransaction(async (queryable) => {
+        const pinned = this.pinnedToTransaction(queryable);
+        const latest = await pinned.loadDocument(stageId);
+        const next = latest && change(sanitizedDocument(latest));
+        if (!next) return null;
+        const document = sanitizedDocument(next);
+        await pinned.saveDocument(document);
+        return document;
       }),
     );
   }

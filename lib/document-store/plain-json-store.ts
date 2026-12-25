@@ -2,6 +2,7 @@ import type { DocumentStore, HttpDocumentWriteOptions } from '@openmaic/storage'
 
 import type { AppScene } from '@/lib/types/stage';
 import type {
+  CourseChangeStore,
   CreateOnlyDocumentStore,
   MutationOptions,
 } from '@/lib/persistence/owner-bound-document-store';
@@ -82,6 +83,17 @@ export function withPlainJsonDocumentWrites<TStore extends DocumentStore<AppScen
           },
           after,
         ),
+    });
+  }
+  const changing = store as Partial<CourseChangeStore<AppScene, AppStage>>;
+  if (typeof changing.changeDocument === 'function') {
+    const changeDocument = changing.changeDocument.bind(store);
+    Object.assign(methods, {
+      changeDocument: (...[stageId, change]: Parameters<typeof changeDocument>) =>
+        changeDocument(stageId, (document) => {
+          const next = change(document);
+          return next && omitUndefinedObjectMembers(next);
+        }),
     });
   }
   if (typeof createOnly.createDocument === 'function') {

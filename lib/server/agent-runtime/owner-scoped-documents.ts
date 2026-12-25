@@ -9,6 +9,7 @@ import type { AppStage } from '@/lib/document-store/persistence-types';
 import { validateAppScene, validateAppStage } from '@/lib/document-store/validators';
 import {
   createOwnerBoundDocumentStore,
+  type CourseChangeStore,
   type CourseEditStore,
   type CreateOnlyDocumentStore,
   type DocumentConnection,
@@ -32,6 +33,7 @@ export type OwnerScopedDocumentStore = DocumentStore<AppScene, AppStage> &
   CreateOnlyDocumentStore<AppScene, AppStage> &
   SceneBatchStore<AppScene> &
   CourseEditStore<AppScene> &
+  CourseChangeStore<AppScene, AppStage> &
   StageRowStore<AppStage>;
 
 /**
