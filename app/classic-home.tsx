@@ -119,6 +119,7 @@ import { useImportClassroom } from '@/lib/import/use-import-classroom';
 import { isPptxImportEnabled, shouldShowVocationalTestUi } from '@/lib/config/feature-flags';
 import { useImportPptx } from '@/lib/import/use-import-pptx';
 import { InteractiveModeButton } from '@/components/generation/interactive-mode-button';
+import { useIsHidden } from '@/lib/workbench/shell-extensions';
 
 const log = createLogger('Home');
 
@@ -195,6 +196,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     `animate-in fill-mode-both ease-out motion-reduce:animate-none ${classes}`;
   const showVocationalTestUi = shouldShowVocationalTestUi();
   const [form, setForm] = useState<FormState>(initialFormState);
+  const settingsHidden = useIsHidden('settings');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<
     import('@/lib/types/settings').SettingsSection | undefined
@@ -713,10 +715,14 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
       materialNotice={materialNotice}
       onMaterialClose={clearMaterialNotice}
       materialsLocked={preparingGenerate}
-      onSettingsOpen={(section) => {
-        setSettingsSection(section);
-        setSettingsOpen(true);
-      }}
+      onSettingsOpen={
+        settingsHidden
+          ? undefined
+          : (section) => {
+              setSettingsSection(section);
+              setSettingsOpen(true);
+            }
+      }
     />
   );
 
@@ -825,18 +831,20 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
           )}
         </div>
 
-        <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
-
-        {/* Settings Button */}
-        <div className="home-desktop-settings relative">
-          <button
-            aria-label={t('settings.title')}
-            onClick={() => setSettingsOpen(true)}
-            className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
-          >
-            <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
-          </button>
-        </div>
+        {!settingsHidden ? (
+          <>
+            <div className="w-[1px] h-4 bg-gray-200 dark:bg-gray-700" />
+            <div className="home-desktop-settings relative">
+              <button
+                aria-label={t('settings.title')}
+                onClick={() => setSettingsOpen(true)}
+                className="p-2 rounded-full text-gray-400 dark:text-gray-500 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-800 dark:hover:text-gray-200 hover:shadow-sm transition-all group"
+              >
+                <Settings className="w-4 h-4 group-hover:rotate-90 transition-transform duration-500" />
+              </button>
+            </div>
+          </>
+        ) : null}
       </div>
       <SettingsDialog
         open={settingsOpen}
@@ -1582,17 +1590,19 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
                       label={t('toolbar.interactiveModeLabel')}
                       onPressedChange={(pressed) => updateForm('interactiveMode', pressed)}
                     />
-                    <button
-                      type="button"
-                      className="flex h-11 items-center gap-2 text-sm"
-                      onClick={() => {
-                        setMobileOptionsOpen(false);
-                        setSettingsOpen(true);
-                      }}
-                    >
-                      <Settings size={18} />
-                      {t('home.allSettings')}
-                    </button>
+                    {!settingsHidden ? (
+                      <button
+                        type="button"
+                        className="flex h-11 items-center gap-2 text-sm"
+                        onClick={() => {
+                          setMobileOptionsOpen(false);
+                          setSettingsOpen(true);
+                        }}
+                      >
+                        <Settings size={18} />
+                        {t('home.allSettings')}
+                      </button>
+                    ) : null}
                     <p className="text-xs text-muted-foreground">{t('home.examplesLabel')}</p>
                     <div className="flex flex-wrap gap-2">
                       {['home.examplePython', 'home.exampleFourier'].map((key) => (
