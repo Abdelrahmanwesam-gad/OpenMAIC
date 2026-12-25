@@ -99,7 +99,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { AlertTriangle, X } from 'lucide-react';
 import { VisuallyHidden } from 'radix-ui';
-import type { PPTElement } from '@openmaic/dsl';
+import type { PPTElement, PPTElementLink } from '@openmaic/dsl';
+import { followSlideLink } from '@/lib/slide-links';
 import {
   getDisplayedWhiteboard,
   isWhiteboardReferenceAvailable,
@@ -1243,6 +1244,12 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
       [currentSceneId, isTopicActive, setCurrentSceneId],
     );
 
+    const handleSlideLink = useCallback(
+      (link: PPTElementLink) =>
+        followSlideLink(link, scenes, (index) => void gatedSceneSwitch(scenes[index].id)),
+      [gatedSceneSwitch, scenes],
+    );
+
     /** User confirmed scene switch via AlertDialog */
     const confirmSceneSwitch = useCallback(async () => {
       if (!pendingSceneId) return;
@@ -2124,6 +2131,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
               elementPickActive={elementPickActive}
               onToggleElementPick={handleToggleElementPick}
               onPickElement={handlePickElement}
+              onLinkClick={handleSlideLink}
               whiteboardElementReference={
                 showElementReference &&
                 draftElementReference?.reference.kind === 'whiteboard_element'
