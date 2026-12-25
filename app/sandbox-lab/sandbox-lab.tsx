@@ -1,4 +1,5 @@
 'use client';
+import { newRequestId } from '@/lib/sandbox/request-id';
 import Link from 'next/link';
 import { useTranslation } from 'react-i18next';
 
@@ -71,7 +72,7 @@ export default function SandboxLab() {
   }
 
   async function create(profile: SandboxProfile) {
-    const requestId = crypto.randomUUID();
+    const requestId = newRequestId();
     const created = await api<SandboxEnvironment>('', 'POST', {
       requestId,
       workspaceId: `lab-${requestId}`,
@@ -84,7 +85,7 @@ export default function SandboxLab() {
   async function execute() {
     const id = selected;
     let value = await api<SandboxCommandResult>(`/${id}/commands`, 'POST', {
-      requestId: crypto.randomUUID(),
+      requestId: newRequestId(),
       command,
       timeoutMs: 60_000,
     });
@@ -102,7 +103,7 @@ export default function SandboxLab() {
     const current =
       known.find((t) => t.state !== 'closed') ??
       (await api<{ id: string; state: string }>(`/${id}/terminals`, 'POST', {
-        requestId: crypto.randomUUID(),
+        requestId: newRequestId(),
         cols: 100,
         rows: 30,
       }));

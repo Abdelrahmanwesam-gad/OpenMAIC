@@ -1,4 +1,5 @@
 'use client';
+import { newRequestId } from '@/lib/sandbox/request-id';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SandboxCommandResult, SandboxEnvironment } from '@/lib/sandbox/types';
@@ -120,7 +121,7 @@ export function ProjectWorkspace({ workspaceId }: { workspaceId: string }) {
   async function open() {
     let requestId = localStorage.getItem(key);
     if (!requestId) {
-      requestId = crypto.randomUUID();
+      requestId = newRequestId();
       localStorage.setItem(key, requestId);
     }
     let current: SandboxEnvironment;
@@ -144,7 +145,7 @@ export function ProjectWorkspace({ workspaceId }: { workspaceId: string }) {
     }
     // A completed old operation is safe to replace; uncertain creates keep the same ID.
     if (current.state === 'destroyed') {
-      requestId = crypto.randomUUID();
+      requestId = newRequestId();
       localStorage.setItem(key, requestId);
       current = await api<SandboxEnvironment>('', 'POST', {
         requestId,
@@ -352,7 +353,7 @@ export function ProjectWorkspace({ workspaceId }: { workspaceId: string }) {
           disabled={busy || !running || !command.trim()}
           onClick={() =>
             void perform(async () => {
-              const requestId = crypto.randomUUID();
+              const requestId = newRequestId();
               // Make the recovery ID visible even if the response is lost.
               setCommands((old) => [{ id: requestId, state: 'unknown' }, ...old]);
               setResult(
@@ -424,7 +425,7 @@ export function ProjectWorkspace({ workspaceId }: { workspaceId: string }) {
                   const t =
                     known.find((t) => t.state !== 'closed') ??
                     (await api<{ id: string }>(`/${env!.id}/terminals`, 'POST', {
-                      requestId: crypto.randomUUID(),
+                      requestId: newRequestId(),
                       cols: 100,
                       rows: 24,
                     }));
