@@ -11,7 +11,9 @@ import { getOwnerScopedDocumentStore } from '@/lib/server/agent-runtime/owner-sc
 import { configuredAppOrigin } from '@/lib/server/app-origin';
 import { authorizeCourseRead } from '@/lib/server/courses/access';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { admitJob, jobCommands } from '@/lib/server/render-queue/commands';
+import { getRenderServiceCapability } from '@/lib/server/render-service';
+import { wakeRenderQueueRunner } from '@/lib/server/render-queue/runner';
+import { RenderCommandError, admitJob, jobCommands } from '@/lib/server/render-queue/commands';
 import { renderQueueConfig } from '@/lib/server/render-queue/config';
 import { renderQueuePersistence } from '@/lib/server/render-queue/store';
 import type { AppScene, Stage } from '@/lib/types/stage';
@@ -37,6 +39,10 @@ const baseName = (courseName: string) =>
 
 const FILE_NAME: Record<ExportFormat, (courseName: string) => string> = {
   'course-package': (name) => `${baseName(name)}${CLASSROOM_ZIP_EXTENSION}`,
+  video: (name) => `${baseName(name)}.mp4`,
+  'video-project': (name) => `${baseName(name)}-video.zip`,
+  'subtitles-srt': (name) => `${baseName(name)}.srt`,
+  'subtitles-vtt': (name) => `${baseName(name)}.vtt`,
   pptx: (name) => `${baseName(name)}.pptx`,
   'resource-pack': (name) => `${baseName(name)}.zip`,
   html: (name) => `${baseName(name)}.html`,
@@ -44,7 +50,10 @@ const FILE_NAME: Record<ExportFormat, (courseName: string) => string> = {
   'script-docx': (name) => buildScriptFileName(baseName(name), 'docx'),
 };
 
-export const courseExports = jobCommands('export', 'export', () => wakeCourseExportRunner());
+export const courseExports = jobCommands('export', 'export', () => {
+  wakeCourseExportRunner();
+  wakeRenderQueueRunner();
+});
 
 export async function startExportOnce(
   principal: OwnerPrincipal,
@@ -64,6 +73,12 @@ export async function startExportOnce(
   if (!document) throw new DocumentNotFoundError(courseId, 'the course was deleted');
   const { stage, scenes } = document;
   const source: ExportSource = { stage, scenes };
+  const video = body.format === 'video' || body.format === 'video-project';
+  // Its address may be set without the service running, as Docker Compose does.
+  const remote =
+    (video || body.format.startsWith('subtitles-')) &&
+    Boolean((await getRenderServiceCapability()).video);
+  if (video && !remote) throw new RenderCommandError('RENDER_UNAVAILABLE');
   const origin = configuredAppOrigin();
   const options = {
     ...(origin ? { classroomUrl: classroomPageUrl(origin, courseId) } : {}),
@@ -72,8 +87,14 @@ export async function startExportOnce(
     name: FILE_NAME[body.format](stage.name),
   };
   return courseExports.once(principal, command, async (tx) => {
-    const id = await admitJob(tx, 'export', options, renderQueueConfig(), source);
-    tx.afterCommit(wakeCourseExportRunner);
+    const id = await admitJob(
+      tx,
+      remote ? 'video' : 'export',
+      options,
+      renderQueueConfig(),
+      source,
+    );
+    tx.afterCommit(remote ? wakeRenderQueueRunner : wakeCourseExportRunner);
     return id;
   });
 }

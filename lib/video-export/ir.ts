@@ -343,8 +343,8 @@ export const AssetKindSchema = z.enum(['audio', 'image', 'video', 'poster', 'fra
 
 /**
  * A single planned asset in the export zip. The plan is layout + naming only —
- * the actual bytes are collected by the browser-side implementation in the next
- * phase (P1d). `dedupOf` points a later reference at the first entry that owns
+ * the collector supplies the bytes after compilation.
+ * `dedupOf` points a later reference at the first entry that owns
  * the shared asset id.
  */
 export const AssetPlanEntrySchema = z.object({

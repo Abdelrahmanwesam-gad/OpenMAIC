@@ -28,7 +28,11 @@ export class InvalidProjectError extends Error {}
  * Expand `zip` into `destDir`. Throws {@link InvalidProjectError} if the archive
  * escapes `destDir`, trips a size/entry limit, or lacks an `index.html` entry.
  */
-export async function unzipProject(zip: Uint8Array, destDir: string): Promise<void> {
+export async function unzipProject(
+  zip: Uint8Array,
+  destDir: string,
+  required = 'index.html',
+): Promise<void> {
   let entryCount = 0;
   let expandedTotal = 0;
 
@@ -38,6 +42,8 @@ export async function unzipProject(zip: Uint8Array, destDir: string): Promise<vo
   const filter = (file: UnzipFileInfo): boolean => {
     if (file.name.endsWith('/')) return false;
 
+    if (required === 'source.json' && !/^(?:source\.json|media\/\d+)$/.test(file.name))
+      throw new InvalidProjectError('Unexpected source file');
     entryCount += 1;
     if (entryCount > config.maxEntries) {
       throw new InvalidProjectError(`Archive has too many entries (> ${config.maxEntries})`);
@@ -71,8 +77,10 @@ export async function unzipProject(zip: Uint8Array, destDir: string): Promise<vo
   });
 
   const names = Object.keys(entries);
-  if (!names.some((n) => n === 'index.html' || n.endsWith('/index.html'))) {
-    throw new InvalidProjectError('Export archive is missing index.html');
+  if (
+    !names.some((n) => n === required || (required === 'index.html' && n.endsWith('/index.html')))
+  ) {
+    throw new InvalidProjectError(`Export archive is missing ${required}`);
   }
 
   const destRoot = resolve(destDir);

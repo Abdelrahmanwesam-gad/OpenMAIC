@@ -18,7 +18,7 @@ import { assetUrl, type EmittedProject } from '@/lib/video-export';
 /** Default location the app serves the vendored GSAP from (committed at public/vendor). */
 const GSAP_PUBLIC_URL = '/vendor/gsap.min.js';
 
-export interface PackageOptions {
+interface PackageOptions {
   /**
    * The vendored GSAP source text. Defaults to fetching {@link GSAP_PUBLIC_URL}
    * (served from `public/vendor/gsap.min.js`). Passing it explicitly avoids the
@@ -27,7 +27,6 @@ export interface PackageOptions {
   gsapSource?: string;
   /** Load one app-local vendored binary. Injectable for deterministic unit tests. */
   loadVendorAsset?: (sourceUrl: string) => Promise<Blob>;
-  onProgress?: (message: string) => void;
 }
 
 /** Fetch the app's committed, vendored GSAP so the export bundles it (no CDN at render). */
@@ -84,10 +83,8 @@ export async function packageVideoZip(
   }
 
   // Vendored GSAP at the path the HTML loads it from.
-  options.onProgress?.('Bundling GSAP runtime');
   const gsapSource = options.gsapSource ?? (await loadGsapSource());
   zip.file(project.gsapVendorPath, gsapSource);
 
-  options.onProgress?.('Compressing archive');
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
 }

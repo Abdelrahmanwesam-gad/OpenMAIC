@@ -17,6 +17,9 @@ import { commonRefusal, notFound, ownerCommand, unstorable } from './owner-comma
 
 /** By the extension of the file. */
 const CONTENT_TYPES: Record<string, string> = {
+  mp4: 'video/mp4',
+  srt: 'application/x-subrip; charset=utf-8',
+  vtt: 'text/vtt; charset=utf-8',
   zip: 'application/zip',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   html: 'text/html; charset=utf-8',
@@ -31,6 +34,7 @@ const REFUSALS: Partial<Record<RenderRefusal, readonly [number, ErrorCode, strin
     'STORAGE_UNSUPPORTED',
     'The file storage of this installation cannot hold exported files',
   ],
+  RENDER_UNAVAILABLE: [501, 'RENDER_UNAVAILABLE', 'Video export is unavailable'],
   QUEUE_FULL: [429, 'EXPORT_QUEUE_FULL', 'Too many exports are waiting; try again shortly'],
   OWNER_LIMIT: [429, 'ACTIVE_EXPORT_LIMIT', 'A course export is already in progress'],
 };
@@ -75,7 +79,7 @@ export const getExportSnapshot: OperationHandler<'getExportSnapshot'> = async ({
   params,
 }) => {
   const { job } = await readOwn(caller.principal.ownerId, params.id!);
-  return job ? json(200, exportSnapshot(job)) : notFound();
+  return job ? json(200, await exportSnapshot(job)) : notFound();
 };
 
 export const getExportContent: OperationHandler<'getExportContent'> = async ({

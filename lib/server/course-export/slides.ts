@@ -5,6 +5,13 @@ import { isSlideContent } from '@openmaic/dsl';
 import sharp from 'sharp';
 
 import { listInteractivePages, planPptxDeck } from '@/lib/export/pptx-scene-placeholders';
+import { randomUUID } from 'node:crypto';
+import { proxyFetch } from '@/lib/server/proxy-fetch';
+import {
+  getRenderServiceUrl,
+  renderServiceOwnerHeaders,
+  isRenderOwnerBoundResponse,
+} from '@/lib/server/render-service';
 import { createLogger } from '@/lib/logger';
 import { IMPORT_PACKAGE_MAX_BYTES } from '@/runtime/contract/schema/imports';
 
@@ -75,6 +82,31 @@ async function presentation(
       return toDataUri(await file.read(), mime);
     },
     rasterizeSvg: drawSvg,
+    async captureVideoPoster(src) {
+      const target = getRenderServiceUrl();
+      if (!target || !/^data:video\/[^,]+;base64,/i.test(src)) return undefined;
+      const id = randomUUID();
+      const response = await proxyFetch(`${target}/owner-bound/poster`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          ...renderServiceOwnerHeaders(id),
+          'x-openmaic-client': id,
+          'content-type': 'application/octet-stream',
+        },
+        body: Buffer.from(src.slice(src.indexOf(',') + 1), 'base64'),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+      });
+      if (
+        !response.ok ||
+        !isRenderOwnerBoundResponse(response) ||
+        response.headers.get('content-type') !== 'image/png'
+      ) {
+        await response.body?.cancel();
+        return undefined;
+      }
+      return toDataUri(new Uint8Array(await response.arrayBuffer()), 'image/png');
+    },
     onWarning: (message, error) => log.warn(message, error),
   });
 }

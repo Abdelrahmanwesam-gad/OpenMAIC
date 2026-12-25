@@ -9,17 +9,10 @@
 import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
 import { acceptCommandIn, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
-import { isRenderServiceConfigured } from '@/lib/server/render-service';
 import type { ResourceType } from '@/runtime/contract/schema/common';
-import {
-  RENDER_ARCHIVE_MAX_BYTES,
-  RENDER_PART_BYTES,
-  type RegisterRenderBody,
-} from '@/runtime/contract/schema/renders';
+import { RENDER_PART_BYTES } from '@/runtime/contract/schema/imports';
 
 import { hasRenderQueueStorage, renderPartOf, storeRenderPart } from './bytes';
-import { renderQueueConfig } from './config';
-import { wakeRenderQueueRunner } from './runner';
 import {
   appendRenderInputPart,
   cancelRenderJob,
@@ -118,7 +111,7 @@ export function jobCommands<K extends JobKind>(kind: K, type: ResourceType, wake
 }
 
 /** {@link jobCommands} of a kind whose client sends an archive. */
-export function uploadedJobs<K extends Exclude<JobKind, 'export'>>(
+export function uploadedJobs<K extends 'course-import'>(
   kind: K,
   type: ResourceType,
   wake: () => void,
@@ -179,20 +172,4 @@ export function uploadedJobs<K extends Exclude<JobKind, 'export'>>(
       });
     },
   };
-}
-
-export const renders = uploadedJobs('video', 'render', () => wakeRenderQueueRunner());
-
-export async function registerRenderOnce(
-  principal: OwnerPrincipal,
-  key: string,
-  options: RegisterRenderBody,
-): Promise<AcceptedCommand> {
-  if (!isRenderServiceConfigured() || !(await hasRenderQueueStorage())) {
-    throw new RenderCommandError('RENDER_UNAVAILABLE');
-  }
-  if (options.bytes > RENDER_ARCHIVE_MAX_BYTES) throw new RenderCommandError('INVALID_SIZE');
-  const limits = renderQueueConfig();
-  const command = { action: 'register', key, request: options };
-  return renders.once(principal, command, (tx) => admitJob(tx, 'video', options, limits));
 }

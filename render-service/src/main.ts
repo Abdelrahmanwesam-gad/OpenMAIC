@@ -1,19 +1,18 @@
 /**
  * @openmaic/render-service — HTTP entrypoint.
  *
- * Renders exported Hyperframes projects (the ZIP the app builds with
- * `packageVideoZip`) to MP4 using `@hyperframes/producer`, isolated in a
- * Node 24 + Chromium + FFmpeg container (issue #866).
+ * Compiles course packages in Chromium and renders MP4 jobs with the producer.
  *
  * The contract is intentionally minimal and stable so the internals (in-memory
  * vs Redis job store, local-disk vs S3 artifacts) can be swapped for a
  * demo-scale deployment without the app noticing:
  *
- *   POST   /owner-bound/render                 multipart: project(zip) + fps/quality/format → 202 { jobId }
+ *   POST   /owner-bound/render                 multipart: source(zip) → 202 { jobId }
+ *   POST   /owner-bound/poster                 video bytes → PNG
  *   POST   /preview                            JSON: scene + stage + viewport → PNG
  *   POST   /interactive-runtime-check          JSON: interactive scene + stage + viewport → errors
  *   GET    /owner-bound/render/:jobId          → { status, progress, currentStage, done, ... }
- *   GET    /owner-bound/render/:jobId/download → stream MP4 (or 302 to a presigned URL)
+ *   GET    /owner-bound/render/:jobId/download → stream the output (or 302 to a presigned URL)
  *   DELETE /owner-bound/render/:jobId          → cancel
  *   GET    /health                             → { ok: true, accepting: boolean, ... }
  *
@@ -41,8 +40,11 @@ import {
   makeProjectDir as defaultMakeProjectDir,
 } from './render-coordinator.js';
 import { InProcessExecutor, type RenderExecutor } from './render-executor.js';
-import { InvalidProjectError, unzipProject as defaultUnzipProject } from './unzip.js';
+import { VIDEO_SOURCE_VERSION } from '../../lib/video-export/source-version.js';
+import { extractSource as extract, compileSource as compile } from './compile.js';
+import { InvalidProjectError } from './unzip.js';
 import { hardenProjectDirectory } from './project-html-hardening.js';
+import { firstFrame } from './poster.js';
 import { capBodyStream } from './capped-stream.js';
 import { Semaphore } from './semaphore.js';
 import {
@@ -77,7 +79,6 @@ import {
   isRenderOwnerId,
   isTerminal,
   type AdmissionIdentity,
-  type RenderOptions,
   type RenderOwnerId,
 } from './types.js';
 import { collectRuntimeVersions } from './runtime-info.js';
@@ -122,7 +123,8 @@ export interface AppDeps {
   /** Preview JSON byte ceiling, injectable for focused route tests. */
   previewMaxJsonBytes?: number;
   /** Extract a validated archive into a dir. Overridable in tests. */
-  unzipProject?: (zip: Uint8Array, destDir: string) => Promise<void>;
+  extractSource?: typeof extract;
+  compileSource?: typeof compile;
   /** Inject the untrusted render CSP into an extracted project. Overridable in tests. */
   hardenProject?: (projectDir: string) => Promise<void>;
   /** Create a fresh per-render scratch dir. Overridable in tests. */
@@ -268,22 +270,6 @@ async function readPreviewPayload(
   return value;
 }
 
-/** Parse + validate the multipart render options. Returns options or an error string. */
-function parseOptions(form: FormData): RenderOptions | string {
-  const fps = Number.parseInt(String(form.get('fps') ?? '30'), 10);
-  if (!Number.isFinite(fps) || fps <= 0 || fps > 120) return 'Invalid fps';
-
-  const quality = String(form.get('quality') ?? 'standard');
-  if (quality !== 'draft' && quality !== 'standard' && quality !== 'high') {
-    return 'Invalid quality (expected draft|standard|high)';
-  }
-
-  const format = String(form.get('format') ?? 'mp4');
-  if (format !== 'mp4') return 'Unsupported format (only mp4)';
-
-  return { fps, quality, format };
-}
-
 /**
  * Build the render-service HTTP app over injected collaborators.
  *
@@ -299,7 +285,8 @@ function parseOptions(form: FormData): RenderOptions | string {
  */
 export function createApp(deps: AppDeps): Hono {
   const { jobs, artifacts, coordinator, extractionGate } = deps;
-  const unzipProject = deps.unzipProject ?? defaultUnzipProject;
+  const extractSource = deps.extractSource ?? extract;
+  const compileSource = deps.compileSource ?? compile;
   const hardenProject = deps.hardenProject ?? hardenProjectDirectory;
   const makeProjectDir = deps.makeProjectDir ?? defaultMakeProjectDir;
   const chromium = new ChromiumPreviewRenderer();
@@ -324,6 +311,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/health', (c) =>
     c.json({
       ok: true,
+      sourceVersion: VIDEO_SOURCE_VERSION,
       // Aggregate-only by design — the full rationale lives on
       // RenderCoordinator#accepting (never queue depths or per-identity data).
       accepting: coordinator.accepting,
@@ -336,6 +324,12 @@ export function createApp(deps: AppDeps): Hono {
       versions: deps.runtimeVersions ?? null,
     }),
   );
+
+  app.post('/owner-bound/poster', async (c) => {
+    if (!requestOwner(c) || !admissionIdentity(c))
+      return c.json({ error: 'Invalid render identity' }, 400);
+    return extractionGate.run(() => firstFrame(c.req.raw));
+  });
 
   app.post('/owner-bound/render', async (c) => {
     const ownerId = requestOwner(c);
@@ -400,20 +394,26 @@ export function createApp(deps: AppDeps): Hono {
           throw new BadRequestError('Expected multipart/form-data');
         }
 
-        const options = parseOptions(form);
-        if (typeof options === 'string') throw new BadRequestError(options);
-
-        const file = form.get('project');
+        const file = form.get('source');
         if (!(file instanceof File)) {
-          throw new BadRequestError('Missing "project" file field');
+          throw new BadRequestError('Missing "source" file field');
         }
 
         projectDir = await makeProjectDir();
         const bytes = new Uint8Array(await file.arrayBuffer());
-        await unzipProject(bytes, projectDir);
-        // Harden the extracted HTML before the producer reads any of it.
-        await hardenProject(projectDir);
-        return coordinator.submit({ reservation, ownerId, projectDir, options });
+        const { extension, options } = await extractSource(bytes, projectDir);
+        return coordinator.submit({
+          reservation,
+          ownerId,
+          projectDir,
+          options,
+          extension,
+          compile: async (dir, output, signal) => {
+            const skipped = await compileSource(dir, output, extension, signal);
+            if (extension === 'mp4') await hardenProject(dir);
+            return skipped;
+          },
+        });
       });
       return c.json({ jobId }, 202);
     } catch (error) {
@@ -677,6 +677,7 @@ export function createApp(deps: AppDeps): Hono {
       status: job.status,
       progress: job.progress,
       currentStage: job.currentStage,
+      skippedVideos: job.skippedVideos,
       framesRendered: job.framesRendered,
       totalFrames: job.totalFrames,
       metrics: job.metrics,
@@ -723,9 +724,14 @@ export function createApp(deps: AppDeps): Hono {
     const webStream = Readable.toWeb(createReadStream(location.path)) as ReadableStream;
     return new Response(webStream, {
       headers: {
-        'Content-Type': 'video/mp4',
+        'Content-Type': {
+          mp4: 'video/mp4',
+          zip: 'application/zip',
+          srt: 'application/x-subrip',
+          vtt: 'text/vtt',
+        }[job.extension ?? 'mp4'],
         'Content-Length': String(size),
-        'Content-Disposition': `attachment; filename="${jobId}.mp4"`,
+        'Content-Disposition': `attachment; filename="${jobId}.${job.extension ?? 'mp4'}"`,
       },
     });
   });

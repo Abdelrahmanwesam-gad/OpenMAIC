@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, renders, imports, exports, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, imports, exports, notifications)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -202,17 +202,17 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,
-`sessions`, `materials` with `material-folders`, `renders`, `imports`,
+`sessions`, `materials` with `material-folders`, `imports`,
 `exports`. They follow the same pattern:
 
 | Operation | Shape |
 | --- | --- |
 | `GET /v1/capabilities` | Contract and runtime versions, enabled features, the caller's principal |
 | Commands | One `POST` per action, each with its own body schema. Every command takes an `Idempotency-Key` header: a key is accepted once, and repeating it answers the original receipt with `duplicate: true`. All commands answer the same `CommandReceipt` (`idempotencyKey`, `duplicate`, `resource`, `seq`, `state`) |
-| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders, the video exports with whether another one can be made |
+| `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders, exports with video availability |
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
-| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials, material folders and video exports. With `tail=true` instead of a cursor it skips the backlog |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials, material folders and exports. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`. The
 Runtime's own codes are listed in `contract/schema/error-codes.ts`, the ones a
@@ -409,35 +409,10 @@ Material folders are not the course folders.
   audio and video can be shown in place, anything else is a download. An image
   found in a material has an id of its own and is read as the content of that id.
 
-### Video exports in the contract
-
-The `renders` resource is the owner's exports of a course as MP4
-(`lib/server/render-queue/**`). The project archive is still compiled in the
-browser. `GET /v1/renders` says whether this installation can render at all
-(`RENDER_SERVICE_URL`).
-
-- **An export** is a command that registers the archive, a `PUT` for each part
-  and a command that completes it, which queues the export. From then on it does
-  not need its client. Parts are 8 MiB, except the last, and come in order; one
-  whose answer was lost is sent again and has to be the same. The snapshot says
-  how many were received.
-- **Limits** are those of the deployment (`RENDER_QUEUE_MAX_JOBS`) and of the
-  owner (`RENDER_QUEUE_MAX_JOBS_PER_OWNER`), checked when an export is
-  registered. An owner at its limit gives up an upload it never completed.
-- **`seq`** is raised by the database with every change of the state or the
-  progress. The place in the queue changes without one, since it changes when
-  other owners' exports end: read the snapshot for it.
-- **Content** is the MP4, streamed whole and without ranges. It answers `404`
-  until the export has succeeded, and again after `expiresAt`, when the export
-  itself is removed.
-- **Errors.** `errorCode` says why an export failed. What the render service
-  said about it is only in the server's log and table.
-
 ### Course imports in the contract
 
 The `imports` resource turns a course package (`.maic.zip`) into a course of the
-owner (`lib/server/course-import/**`). It is uploaded and queued like a video
-export, and kept in the same table.
+owner (`lib/server/course-import/**`). It is uploaded in 8 MiB parts and queued in the same table as exports.
 
 - **One course or none.** The course is created in the transaction that ends the
   import, under the id of the import, and appears in `courseId`. An import that
@@ -456,13 +431,16 @@ export, and kept in the same table.
 
 The `exports` resource makes a file of a course (`lib/server/course-export/**`).
 There is nothing to upload: `POST /v1/courses/{id}/exports` names the format, and
-the Runtime makes the file from the saved course. It is queued like a video
-export, and kept in the same table.
+the Runtime makes the file from the saved course. For `video` and `video-project`
+it packages the course and media once and dispatches the package to the
+configured render service. Queued snapshots include the number ahead in
+the video queue. Without a service, `subtitles-srt` and `subtitles-vtt` use
+media headers and estimated quiz layout.
 
 - **Which course.** Whoever may read a course may export it, as it is when the
   command is accepted: a later change of the course does not reach the file. The
   projects of a course (PBL) go into a package for its owner only.
-- **Limits** are those of the video exports, counted separately. A course package
+- **Limits** apply across all export formats. A course package
   is as large as one that can be imported, 1 GiB, with files of up to 200 MB; a
   larger course fails with `EXPORT_TOO_LARGE`. A Runtime makes two files at a
   time, and starts one over that was interrupted.
