@@ -302,7 +302,7 @@ export function useHomeDiscovery({
     <input
       ref={importFileInputRef}
       type="file"
-      accept=".zip"
+      accept=".zip,.pptx"
       className="hidden"
       onChange={handleImportFileChange}
     />

@@ -199,6 +199,9 @@ interface LocalParseOutput extends Omit<LocalParseResult, 'images' | 'texts' | '
 
 const outputFile = (directory: string) => join(directory, LOCAL_PARSE_FILES.output);
 
+/** The parser ran and could not read the file, which it would not another time either. */
+export class UnreadableFileError extends Error {}
+
 async function readReport(directory: string): Promise<LocalParseResult> {
   const report = JSON.parse(
     await readFile(join(directory, LOCAL_PARSE_FILES.report), 'utf8'),
@@ -206,7 +209,7 @@ async function readReport(directory: string): Promise<LocalParseResult> {
   if (!report.ok) {
     const { name, message, reasonCode } = report.error;
     if (reasonCode) throw new MaterialExtractionError(message, false, { reasonCode });
-    throw Object.assign(new Error(message), { name });
+    throw Object.assign(new UnreadableFileError(message), { name });
   }
   return report.result;
 }
