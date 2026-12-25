@@ -23,7 +23,7 @@ runtime/
 │   ├── local-owner.ts  Who the local token acts as
 │   ├── config.ts    Listen address, port, connection file
 │   └── connection-file.ts
-├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, notifications)
+├── handlers/        One module per resource (capabilities, generations, courses, folders, sessions, materials, notifications, profile and preferences)
 └── contract/        The public contract: TypeBox schemas → OpenAPI + TypeScript SDK
     ├── schema/      One module per area
     ├── routes.ts    Every operation: method, path, parameters, body, answer
@@ -95,6 +95,13 @@ generation instead. Whatever the stream says, each of them also reads at least
 every 30 seconds, which is all that is left while the stream is refused or the
 Runtime is away. The pages no longer call `/api/stages/{id}/manifest`,
 `/freshness` and `/scenes`, which stay for the same reason as above.
+
+The learner's profile and the settings that belong to a person rather than to a
+device (`PERSON_FIELDS` of `lib/store/settings.ts`) are the `profile` and the
+`preferences` (`lib/owner-settings/`). Their stores show the browser's copy at
+once and while the Runtime is away, and remember what the server had, so a field
+that differs is a change not saved yet: a read never overwrites one, and a save
+sends nothing else. An owner without them (`404`) keeps them in the browser.
 
 ## The build
 
@@ -202,7 +209,10 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,
-`sessions`, `materials` with `material-folders`. They follow the same pattern:
+`sessions`, `materials` with `material-folders`, `profile` and `preferences`. They
+follow the same pattern, except that an owner has one `profile` and one
+`preferences`: `GET /v1/profile` answers it whole, and `POST /v1/profile/update`
+changes the fields it names.
 
 | Operation | Shape |
 | --- | --- |
@@ -211,7 +221,7 @@ Each business area is a resource: `generations`, `courses`, `folders`,
 | `GET /v1/{resource}` | A list: the active generations and the limits on them, the courses, the conversations and the materials in pages, all folders |
 | `GET /v1/{resource}/{id}/snapshot` | The current state, with its sequence number. A folder has none: the list holds all there is |
 | `GET /v1/{resource}/{id}/events?afterSeq=N` | Only for a resource whose changes are events of their own (`generations`, `sessions`). Server-sent events after `N`, a `caught_up` frame, then live events. A cursor behind compacted events gets a `resync` frame |
-| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials and material folders. With `tail=true` instead of a cursor it skips the backlog |
+| `GET /v1/notifications?afterSeq=N` | One stream per client. It says only which resource changed (`type` + `id`) and its latest `seq`: generations, courses, folders, conversations, materials, material folders, the profile and the preferences. With `tail=true` instead of a cursor it skips the backlog |
 
 Errors are `{ "error": { "code", "message" } }` with a stable `code`. The
 Runtime's own codes are listed in `contract/schema/error-codes.ts`, the ones a
@@ -407,6 +417,20 @@ Material folders are not the course folders.
 - **Content** is sent by the Runtime itself, whole and without ranges: images,
   audio and video can be shown in place, anything else is a download. An image
   found in a material has an id of its own and is read as the content of that id.
+
+### Profile and preferences in the contract
+
+Both are one row per owner (`lib/persistence/owner-profiles.ts`), each with its
+own `seq`; 0 is before the first change.
+
+- **Who has none**: a `shared` owner, whose people each keep their own in their
+  browser, and an owner created for the very request (assurance `minted`). All
+  four operations answer them `404 NOT_FOUND`.
+- **A generation** started without `learnerProfile` takes the nickname and the bio
+  of the stored profile (`lib/server/generation/run/start.ts`). One that carries
+  a `learnerProfile`, an empty one included, keeps that. The host's
+  `authorizeStart` sees the result, and a repeated key answers its receipt
+  whatever the profile is by then.
 
 ### Generation runs in the contract
 

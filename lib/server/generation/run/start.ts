@@ -5,6 +5,7 @@
  * runner's wake-up.
  */
 import { extractionRefused } from '@/lib/persistence/material-extraction-format';
+import { readOwnerProfilePart } from '@/lib/persistence/owner-profiles';
 import { assertWorkspaceModelsAuthorized } from '@/lib/server/model-config/runtime';
 import { ModelAuthorizationError } from '@/lib/server/model-config/model-authorization';
 import { MODEL_SLOTS, type SlotId } from '@/lib/config/model-slots';
@@ -37,6 +38,7 @@ import {
   findStartedGenerationRun,
   generateRunId,
   refuseOverRunLimits,
+  provider,
   WaitingRunLimitError,
   type CreateRunOptions,
   type StartResult,
@@ -147,6 +149,25 @@ export async function startGenerationRunOnce(
   return result;
 }
 
+/** The input of a start that says nothing about the learner, with what the owner's profile says. */
+async function withStoredProfile(
+  ownerId: string,
+  input: GenerationRunInput,
+  principal?: OwnerPrincipal,
+): Promise<GenerationRunInput> {
+  // An owner several people share has no profile.
+  if (input.learnerProfile || principal?.kind === 'shared') return input;
+  const { pool } = await provider();
+  const { value } = await readOwnerProfilePart(pool, ownerId, 'profile');
+  const nickname = value.nickname?.trim();
+  const bio = value.bio?.trim();
+  if (!nickname && !bio) return input;
+  return {
+    ...input,
+    learnerProfile: { ...(nickname ? { nickname } : {}), ...(bio ? { bio } : {}) },
+  };
+}
+
 /** The checks of a start that need neither the limits nor the host. */
 async function checkStart(ownerId: string, input: GenerationRunInput): Promise<void> {
   await assertWorkspaceModelsAuthorized(ownerId, GENERATION_MODEL_SLOTS);
@@ -170,7 +191,13 @@ async function admitStart(
   start?: StartRequest,
 ): Promise<CreateRunOptions> {
   const { maxActiveRunsPerOwner, maxWaitingRunsPerOwner } = generationRunConfig();
-  const options = { id: generateRunId(), maxActiveRunsPerOwner, maxWaitingRunsPerOwner };
+  const prepared = await withStoredProfile(ownerId, input, start?.principal);
+  const options = {
+    id: generateRunId(),
+    maxActiveRunsPerOwner,
+    maxWaitingRunsPerOwner,
+    prepared,
+  };
   // Only when a host registered it: a start is unchanged without.
   if (!start || !getGenerationRunHooks().authorizeStart) return options;
   await refuseOverRunLimits(ownerId, options);
@@ -178,7 +205,7 @@ async function admitStart(
     runId: options.id,
     principal: start.principal,
     ownerId,
-    input,
+    input: prepared,
     request: start.request,
     origin: start.origin,
   });

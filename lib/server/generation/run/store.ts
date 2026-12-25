@@ -521,6 +521,11 @@ export interface CreateRunOptions extends RunLimits {
   id: string;
   /** What the host attached to the run when it admitted it. */
   attributes?: GenerationRunAttributes;
+  /**
+   * What the run stores: the input with what the server added to it. A repeated
+   * key is compared with the input alone, which stays the same.
+   */
+  prepared?: GenerationRunInput;
 }
 
 /** The owner already has as many runs waiting for outline confirmation as allowed. */
@@ -688,7 +693,7 @@ async function createRun(
       [
         id,
         ownerId,
-        encodeJson(input, 'run input'),
+        encodeJson(options.prepared ?? input, 'run input'),
         attributes === undefined ? null : encodeJson(attributes, 'run attributes'),
       ],
     );
