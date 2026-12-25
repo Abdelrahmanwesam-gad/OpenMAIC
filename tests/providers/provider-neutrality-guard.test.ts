@@ -76,8 +76,7 @@ const PROVIDER_NEUTRAL_FILES = [
   'app/api/transcription/route.ts',
   'app/api/generate/image/route.ts',
   'app/api/generate/video/route.ts',
-  'app/api/verify-image-provider/route.ts',
-  'app/api/verify-video-provider/route.ts',
+  'lib/server/model-config/provider-checks.ts',
   'app/api/parse-pdf/route.ts',
   // The generation steps (lib/server/generation/steps)
   'lib/server/generation/steps/narration.ts',

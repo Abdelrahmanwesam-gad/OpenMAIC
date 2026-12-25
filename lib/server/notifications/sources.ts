@@ -78,6 +78,14 @@ const materials: NotificationSource = {
   startsWith: 'changes',
 };
 
+/** An owner has one set of model settings (`MODEL_SETTINGS_ID`); saving it raises its revision. */
+const modelSettings: NotificationSource = {
+  type: 'model-settings',
+  select: `SELECT 'model-settings' AS id, revision::bigint AS seq, updated_at
+             FROM workspace_model_config WHERE owner_id = $1`,
+  startsWith: 'changes',
+};
+
 export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   generations,
   courses,
@@ -85,4 +93,5 @@ export const NOTIFICATION_SOURCES: readonly NotificationSource[] = [
   sessions,
   materials,
   counted('material-folder'),
+  modelSettings,
 ];

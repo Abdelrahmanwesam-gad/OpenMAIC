@@ -146,7 +146,7 @@ describe('retryMediaTask honours the same permission', () => {
       error: 'transient',
     });
     expect(mocks.mediaDelete).not.toHaveBeenCalled();
-    expect(fetchMock.mock.calls.every(([url]) => url === '/api/model-config')).toBe(true);
+    expect(fetchMock.mock.calls.every(([url]) => url === '/api/v1/model-settings')).toBe(true);
     vi.unstubAllGlobals();
   });
 });
