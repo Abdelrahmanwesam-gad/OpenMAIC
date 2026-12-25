@@ -699,6 +699,20 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
                 : {}),
             }),
           );
+          // That leaves out a page stored just so already; one the edit names gets
+          // its next revision all the same, as in a course of the current format.
+          const namedPages = [...orders.keys(), ...written.map(({ id }) => id)];
+          const known = namedPages.filter((id) => stored.has(id));
+          await queryable.query(
+            `UPDATE document_scenes AS scenes
+                SET scene_order = scenes.scene_order
+               FROM unnest($2::text[], $3::bigint[]) AS named (id, rev)
+              WHERE scenes.stage_id = $1 AND scenes.id = named.id
+                AND named.rev = COALESCE(
+                  (SELECT rev FROM document_scene_revision
+                    WHERE stage_id = scenes.stage_id AND scene_id = scenes.id), 0)`,
+            [stageId, known, known.map((id) => stored.get(id)!.rev)],
+          );
         } else {
           for (const id of removed) await pinned.deleteScene(stageId, id);
           for (const [id, order] of orders) {

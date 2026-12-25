@@ -315,6 +315,21 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
     expect(await pages()).toEqual(['a@1:3', 'c@2:2']);
   });
 
+  it('raises the revision of each page it names once, in a course of an older format too', async () => {
+    const [a] = (await document()).scenes as unknown as Array<Record<string, unknown>>;
+    const same = {
+      scenes: [{ id: 'a', baseSeq: 1, content: a! }],
+      moved: [{ id: 'b', order: 2 }],
+    };
+    await kernel.pool.query(`UPDATE document_stages SET data = data - 'dslVersion' WHERE id = $1`, [
+      id,
+    ]);
+    await edit(same);
+    expect(await pages()).toEqual(['a@1:2', 'b@2:2', 'c@3:1']);
+    await edit({ ...same, scenes: [{ ...same.scenes[0]!, baseSeq: 2 }] });
+    expect(await pages()).toEqual(['a@1:3', 'b@2:3', 'c@3:1']);
+  });
+
   it('is refused for a course the owner may not change', async () => {
     const body = { scenes: [write('a', 1, 1)] };
     expect(await refusal(edit(body, newKey(), kernel.as('someone-else')))).toEqual(NOT_FOUND);
