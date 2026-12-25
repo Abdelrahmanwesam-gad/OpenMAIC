@@ -69,3 +69,31 @@ describe('the answer to a question about a page', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('leaving the page', () => {
+  it('asks when only the learner’s part of a project changed', () => {
+    const project = {
+      ...page('Project'),
+      type: 'pbl',
+      content: { type: 'pbl', projectConfig: {} },
+    } as unknown as Scene;
+    const saver = new CourseSaver(
+      'course',
+      {
+        pages: new Map([['a', { scene: project, order: 1, seq: 1 }]]),
+        gone: new Set(),
+        stage,
+        outline: undefined,
+      },
+      () => undefined,
+    );
+    const leave = (pages: string[]) =>
+      saver.saveOnUnload(
+        { stage, scenes: [project] },
+        { pages: new Set(pages), structure: false, stage: false, outline: false },
+      );
+    // The course itself is as the server has it.
+    expect(leave(['a'])).toEqual({ losesChanges: true, settled: null });
+    expect(leave([])).toEqual({ losesChanges: false, settled: null });
+  });
+});

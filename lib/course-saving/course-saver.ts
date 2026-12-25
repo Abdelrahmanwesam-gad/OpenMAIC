@@ -134,11 +134,16 @@ export class CourseSaver {
 
   /**
    * Send what is left while the page unloads: one request, started before this
-   * returns. A page with a project is saved by the regular save only, which
-   * stores the learner's part first.
+   * returns. Nothing is sent when a page with a project was touched: the regular
+   * save stores the learner's part of it first, which takes more than one request.
    */
   saveOnUnload(content: CourseContent, changes: CourseChanges): UnloadSave {
     const plan = this.plan(content, changes);
+    // The learner's part of a project is no change of the course, so no plan names it.
+    const studied = content.scenes.some(
+      (scene) => scene.content.type === 'pbl' && changes.pages.has(scene.id),
+    );
+    if (studied) return { losesChanges: true, settled: null };
     const underway = this.command?.plan;
     // What is on its way may still land: with nothing else to say, it was undone here.
     if (!plan) return { losesChanges: this.conflicts.size > 0 || !!underway, settled: null };
