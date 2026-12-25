@@ -393,6 +393,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
     expect(await keys()).toEqual([
       'new-stage',
       'old-add',
+      'old-remove',
       'old-rename',
       'old-stage',
       'recent-edit',
@@ -401,6 +402,8 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
 
     // Sent again, they are not applied again.
     expect((await edit(added, 'old-add')).duplicate).toBe(true);
+    const removal = { removed: [{ id: 'new', baseSeq: 1 }] };
+    expect((await edit(removal, 'old-remove')).duplicate).toBe(true);
     expect((await edit({ stage: { style: 'old' } }, 'old-stage')).duplicate).toBe(true);
     expect((await document()).stage).toMatchObject({ style: 'new' });
 

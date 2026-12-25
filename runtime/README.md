@@ -355,8 +355,8 @@ missing or deleted course, answer `404 NOT_FOUND` without saying why.
   other commands: an editor saves after every pause in typing. The owner's next
   edit drops the older ones. A client that sends such an edit again after that
   gets a conflict, never a second application, because the pages have moved past
-  its `baseSeq`. An edit that adds or moves a page, or changes the settings or the
-  outline, has no such guard, and its key stays.
+  its `baseSeq`. An edit that adds or moves a page, only removes pages, or
+  changes the settings or the outline, has no such guard, and its key stays.
 - **Ids** have no length limit: an imported or browser-created course may have
   any.
 

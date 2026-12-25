@@ -97,9 +97,18 @@ export function checkCourseEdit(courseId: string, body: EditCourseBody): CourseE
  */
 export const EDIT_KEY_KEPT_MS = 24 * 60 * 60 * 1000;
 
-/** Whether the revisions of its pages refuse the edit once it was applied. */
+/**
+ * Whether the revisions of its pages refuse the edit once it was applied. A page
+ * it wrote is past its `baseSeq` for good; one it removed may come back.
+ */
 function isGuardedByRevisions({ scenes, moved, stage, outline }: CourseEdit<AppScene>): boolean {
-  return moved.length === 0 && !stage && !outline && scenes.every(({ baseSeq }) => baseSeq > 0);
+  return (
+    scenes.length > 0 &&
+    scenes.every(({ baseSeq }) => baseSeq > 0) &&
+    moved.length === 0 &&
+    !stage &&
+    !outline
+  );
 }
 
 export async function editCourseOnce(
