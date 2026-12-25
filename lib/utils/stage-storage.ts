@@ -194,7 +194,7 @@ async function saveCourseChanges(
   }
   const source =
     left?.source ??
-    courseSource(saver, { stage: data.stage, scenes: data.scenes, outline: data.outline });
+    courseSource(saver, { stage: data.stage, scenes: data.scenes, outline: data.outline }, !!left);
   if (left) left.source = source;
   // The learner's part of a project is stored apart from the course, before it.
   const { scenes, stage } = source.read();

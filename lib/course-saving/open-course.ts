@@ -88,18 +88,39 @@ function withPages(scenes: readonly Scene[], pages: ReadonlyMap<string, Scene | 
   return next.sort((a, b) => a.order - b.order);
 }
 
+/** One for each saver, so an open question sees what was edited after it was asked. */
+const sources = new WeakMap<CourseSaver, CourseSource & { leave(content: CourseContent): void }>();
+
 /**
- * The course on screen while it is open in this saver, else `left`: what it
- * held when it was last there.
+ * The course on screen while it is open in this saver, else what it held when it
+ * was last there: `content`, which a course that was just left (`left`) brings.
  */
-export function courseSource(saver: CourseSaver, left: CourseContent): CourseSource {
+export function courseSource(
+  saver: CourseSaver,
+  content: CourseContent,
+  left = false,
+): CourseSource {
+  let source = sources.get(saver);
+  if (!source) {
+    source = newSource(saver, content);
+    sources.set(saver, source);
+  } else if (left) {
+    source.leave(content);
+  }
+  return source;
+}
+
+function newSource(saver: CourseSaver, initial: CourseContent) {
   const { stageId } = saver;
-  let content = left;
+  let content = initial;
   const live = () => {
     const state = useStageStore.getState();
     return state.stage?.id === stageId && courseSaver(stageId) === saver ? state : null;
   };
   return {
+    leave(last: CourseContent) {
+      content = last;
+    },
     read() {
       const state = live();
       if (state?.stage) {
@@ -108,7 +129,7 @@ export function courseSource(saver: CourseSaver, left: CourseContent): CourseSou
       }
       return withStoredMedia(stageId, content);
     },
-    replacePages(pages) {
+    replacePages(pages: ReadonlyMap<string, Scene | null>) {
       content = { ...content, scenes: withPages(content.scenes, pages) };
       const before = live();
       if (!before) return;

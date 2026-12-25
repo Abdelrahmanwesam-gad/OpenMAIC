@@ -184,33 +184,43 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('two writers of one course', () =>
     expect(asked).toHaveLength(0);
   });
 
-  it('keeps asking about a course that was left, and saves the choice once it can', async () => {
-    const { two, conflict } = await bothRetitle();
-    const other = `${id}-other`;
-    await (
-      await documents()
-    ).saveDocument({
-      stage: { id: other, name: 'Other', createdAt: 1, updatedAt: 1 },
-      scenes: [page(other, 'x', 1)],
-      outline: { outlines: [], generationComplete: true, createdAt: 1, updatedAt: 1 },
-    } as never);
-    await two.open(other);
-    const wouldLose = () => two.run(async () => two.stage.writePendingChangesForUnload());
-    expect(await wouldLose()).toBe(true);
+  it.each([
+    ['saved', true],
+    ['still waiting', false],
+  ])(
+    'keeps asking about a course that was left, with a later edit %s',
+    async (_when, settled) => {
+      const { two, conflict } = await bothRetitle();
+      const other = `${id}-other`;
+      await (
+        await documents()
+      ).saveDocument({
+        stage: { id: other, name: 'Other', createdAt: 1, updatedAt: 1 },
+        scenes: [page(other, 'x', 1)],
+        outline: { outlines: [], generationComplete: true, createdAt: 1, updatedAt: 1 },
+      } as never);
+      two.retitle('a', 'By two, later');
+      if (settled) await two.settle();
+      await two.open(other);
+      const wouldLose = () => two.run(async () => two.stage.writePendingChangesForUnload());
+      expect(await wouldLose()).toBe(true);
 
-    let cut = true;
-    two.network.before = ({ method, path }) => {
-      if (cut && method !== 'GET' && path.endsWith('/edit')) throw new TypeError('Failed to fetch');
-    };
-    const { saveAfterChoice } = await two.run(() => import('@/lib/course-saving/open-course'));
-    await two.run(() => conflict.saver.settleConflict(conflict, 'mine'));
-    const saved = two.run(() => saveAfterChoice(conflict));
-    expect(await wouldLose()).toBe(true);
-    cut = false;
-    await saved;
-    expect((await stored()).titles.a).toBe('By two');
-    expect(await wouldLose()).toBe(false);
-  }, 20_000);
+      let cut = true;
+      two.network.before = ({ method, path }) => {
+        if (cut && method !== 'GET' && path.endsWith('/edit'))
+          throw new TypeError('Failed to fetch');
+      };
+      const { saveAfterChoice } = await two.run(() => import('@/lib/course-saving/open-course'));
+      await two.run(() => conflict.saver.settleConflict(conflict, 'mine'));
+      const saved = two.run(() => saveAfterChoice(conflict));
+      expect(await wouldLose()).toBe(true);
+      cut = false;
+      await saved;
+      expect((await stored()).titles.a).toBe('By two, later');
+      expect(await wouldLose()).toBe(false);
+    },
+    20_000,
+  );
 
   it('goes on saving a course that was left while offline', async () => {
     const one = await tab();
