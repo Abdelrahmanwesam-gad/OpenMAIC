@@ -60,6 +60,14 @@ import {
   registerRender,
 } from '@/runtime/handlers/renders';
 import {
+  cancelImport,
+  completeImport,
+  getImportSnapshot,
+  listImports,
+  putImportPart,
+  registerImport,
+} from '@/runtime/handlers/imports';
+import {
   answerSessionQuestion,
   cancelSession,
   createSession,
@@ -181,6 +189,12 @@ const handlers: HandlerTable = {
   cancelRender,
   getRenderSnapshot,
   getRenderContent,
+  listImports,
+  registerImport,
+  putImportPart,
+  completeImport,
+  cancelImport,
+  getImportSnapshot,
   streamNotifications,
 };
 
