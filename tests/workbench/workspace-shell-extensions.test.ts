@@ -411,6 +411,22 @@ describe('the host extension slots', () => {
     expect(menu.querySelector('[data-testid="workspace-account-profile"]')).toBeNull();
   });
 
+  it('keeps the profile editor where the host leaves the profile to the learner', async () => {
+    await act(async () => useUserProfileStore.getState().setNickname('Grace'));
+    const identity = { signedIn: true, detail: 'ada@example.com', profileEditable: true };
+    await renderRail({ extensions: { identity } });
+    expect(byTestId('workspace-account')?.textContent).toContain('Grace');
+    const menu = await openAccountMenu();
+    const profile = menu.querySelector('[data-testid="workspace-account-profile"]');
+    expect(profile?.textContent).toContain('ada@example.com');
+  });
+
+  it.each([false, true])('shows the rail footer, collapsed=%s', async (collapsed) => {
+    const railFooter = (mini: boolean) => createElement('i', null, mini ? 'icon' : 'Upgrade');
+    await renderRail({ extensions: { railFooter }, collapsed });
+    expect(document.querySelector('i')?.textContent).toBe(collapsed ? 'icon' : 'Upgrade');
+  });
+
   it('shows a sign-in entry for a signed-out user, and sign-out for a signed-in one', async () => {
     const onSelect = vi.fn();
     await renderRail({

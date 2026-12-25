@@ -67,7 +67,7 @@ export function WorkspaceHome({
   const { t } = useI18n();
   const brand = useBrand();
   const isDesktop = useIsDesktop();
-  const { hidden, homeSection } = useWorkbenchShellExtensions();
+  const { composerNotice, hidden, homeSection } = useWorkbenchShellExtensions();
 
   return (
     <main
@@ -157,6 +157,7 @@ export function WorkspaceHome({
               promptSeed={promptSeed}
               onPromptSeedConsumed={onPromptSeedConsumed}
             />
+            {composerNotice ? <div className="mt-3">{composerNotice}</div> : null}
           </div>
         </section>
 
