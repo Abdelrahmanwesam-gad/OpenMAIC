@@ -33,7 +33,7 @@ import {
   type AppDocument,
   type AppDocumentOutline,
 } from '@/lib/document-store';
-import type { CourseSaver } from '@/lib/course-saving/course-saver';
+import type { CourseSaver, CourseSource } from '@/lib/course-saving/course-saver';
 import { courseSaver } from '@/lib/course-saving/savers';
 import { clearAllForScene } from '@/lib/quiz/persistence';
 import { beginStageRuntimeDeletionSafely } from '@/lib/runtime/store';
@@ -148,10 +148,12 @@ async function saveCourseName(stageId: string, shown: string): Promise<void> {
 /**
  * A course another one took the place of. Its last changes are saved by the
  * saver it had: opened again meanwhile, it gets a new one, which knows nothing
- * of them.
+ * of them. Its pages are kept from one attempt to the next, with what the saver
+ * took into them from the server: that is not a change made here.
  */
 export interface LeftCourse {
   saver: CourseSaver | undefined;
+  source?: CourseSource;
 }
 
 /**
@@ -190,11 +192,10 @@ async function saveCourseChanges(
     });
     if (left) left.saver = saver;
   }
-  const source = courseSource(saver, {
-    stage: data.stage,
-    scenes: data.scenes,
-    outline: data.outline,
-  });
+  const source =
+    left?.source ??
+    courseSource(saver, { stage: data.stage, scenes: data.scenes, outline: data.outline });
+  if (left) left.source = source;
   // The learner's part of a project is stored apart from the course, before it.
   const { scenes, stage } = source.read();
   await preparePBLScenesForDocumentPersistence(

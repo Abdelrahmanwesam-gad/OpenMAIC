@@ -132,6 +132,7 @@ describe('stage document persistence', () => {
       expect.arrayContaining([{ kind: 'currentScene' }]),
       expect.anything(),
       expect.any(Number),
+      undefined,
     );
   });
 });

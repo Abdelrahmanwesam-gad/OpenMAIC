@@ -139,8 +139,9 @@ export class CourseSaver {
    */
   saveOnUnload(content: CourseContent, changes: CourseChanges): UnloadSave {
     const plan = this.plan(content, changes);
-    if (!plan) return { losesChanges: this.conflicts.size > 0, settled: null };
     const underway = this.command?.plan;
+    // What is on its way may still land: with nothing else to say, it was undone here.
+    if (!plan) return { losesChanges: this.conflicts.size > 0 || !!underway, settled: null };
     if (underway && JSON.stringify(wireOf(underway)) === JSON.stringify(wireOf(plan))) {
       // Already on its way; it outlives the page when it is small enough.
       const fits = byteLength(JSON.stringify(underway.body)) <= KEEPALIVE_BUDGET_BYTES;
@@ -168,8 +169,9 @@ export class CourseSaver {
         () => false,
       );
     return {
-      // Whichever of two saves arrives second is refused when they share a page.
-      losesChanges: this.conflicts.size > 0 || (!!underway && overlaps(underway, plan)),
+      // Of two saves the second to arrive is refused when they share a page, and
+      // what only the first one says was undone here.
+      losesChanges: this.conflicts.size > 0 || !!underway,
       settled,
     };
   }
@@ -372,11 +374,4 @@ function wireOf({ body }: CourseEditPlan) {
     ...body,
     scenes: body.scenes?.map(({ id, content }) => ({ id, ...content, createdAt: 0, updatedAt: 0 })),
   };
-}
-
-function overlaps(left: CourseEditPlan, right: CourseEditPlan): boolean {
-  const pages = ({ body: { scenes = [], moved = [], removed = [] } }: CourseEditPlan) =>
-    [...scenes, ...moved, ...removed].map(({ id }) => id);
-  const named = new Set(pages(left));
-  return pages(right).some((id) => named.has(id));
 }

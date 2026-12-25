@@ -186,6 +186,19 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('saving a course from the editor',
     await vi.waitFor(async () => expect((await stored()).titles.a).toBe('Last words'));
   });
 
+  it('asks before a tab closes while an edit that was undone since is still on its way', async () => {
+    const one = await tab();
+    one.network.before = ({ path }) =>
+      path.endsWith('/edit') ? new Promise<void>(() => {}) : undefined;
+    one.retitle('a', 'Undone');
+    void one.run(() => one.stage.flushStageSave());
+    await vi.waitFor(() =>
+      expect(one.network.sent.some(({ path }) => path.endsWith('/edit'))).toBe(true),
+    );
+    one.retitle('a', 'Page a');
+    expect(one.close()).toEqual({ asked: true });
+  });
+
   it('asks before a tab closes with an edit too large to send on the way out', async () => {
     const one = await tab();
     one.retitle('a', 'First');

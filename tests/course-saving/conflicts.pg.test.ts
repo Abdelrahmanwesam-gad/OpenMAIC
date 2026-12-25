@@ -234,6 +234,38 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('two writers of one course', () =>
     });
   });
 
+  it('keeps what others wrote on a page left behind whose saves lose their answers', async () => {
+    const one = await tab();
+    const other = `${id}-other`;
+    await (
+      await documents()
+    ).saveDocument({
+      stage: { id: other, name: 'Other', createdAt: 1, updatedAt: 1 },
+      scenes: [page(other, 'x', 1)],
+      outline: { outlines: [], generationComplete: true, createdAt: 1, updatedAt: 1 },
+    } as never);
+    // The tab knows the page's revision, so its next save is refused.
+    one.retitle('a', 'First');
+    await one.settle();
+    const actions = [{ id: 's1', type: 'speech', text: 'Hello', audioId: 'asset-1' }];
+    await (
+      await documents()
+    ).putScene(id, { ...page(id, 'a', 1, 'First'), actions } as unknown as Scene as never);
+    let edits = 0;
+    one.network.before = ({ path }) => {
+      if (!path.endsWith('/edit')) return;
+      edits += 1;
+      // The first is refused; the second joins both changes, and is sent twice.
+      if (edits === 2) one.network.loseAnswers = 2;
+    };
+    one.retitle('a', 'Left behind');
+    await one.open(other);
+    // Sent twice in vain, then again by the next attempt.
+    await vi.waitFor(() => expect(edits).toBeGreaterThanOrEqual(4), 5_000);
+    await vi.waitFor(() => expect(one.close()).toEqual({ asked: false }), 5_000);
+    expect((await stored()).scenes[0]).toMatchObject({ title: 'Left behind', actions });
+  }, 20_000);
+
   /**
    * Three tabs, each with its own pages to edit, and an agent, all adding,
    * editing, moving and removing at random over a network that loses answers.
