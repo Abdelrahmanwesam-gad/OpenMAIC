@@ -8,6 +8,8 @@ import type { QuestionAnswer } from '@/lib/workbench/question-answer';
 /** A message that did not go. Its conversation shows it, to be sent again as the same command. */
 export interface UnsentMessage extends Omit<OutgoingMessage, 'materials'> {
   readonly command: MessageCommand;
+  /** The conversation it was sent to; none when it was to start one. */
+  readonly sessionId: string | null;
   readonly materials: readonly WorkbenchMaterial[];
   readonly answer?: QuestionAnswer;
   /** Why it was refused; none when no answer came. */

@@ -1392,6 +1392,7 @@ export function WorkbenchChat({
           ...withoutPick(composer.fields.unsent, questionAnswer),
           {
             command,
+            sessionId: sessionId ?? null,
             text,
             materials: attachments,
             elementRefs: refs,
@@ -1469,10 +1470,14 @@ export function WorkbenchChat({
   };
 
   async function sendAgain(message: UnsentMessage) {
-    const { command, text, materials: files, elementRefs: refs, courseRefs, answer } = message;
+    const { text, materials: files, elementRefs: refs, courseRefs, answer } = message;
     if (!canSend || busy || !composer.fields.unsent.includes(message)) return;
     composer.setUnsent(composer.fields.unsent.filter((other) => other !== message));
     showOpening(message);
+    // A command is for one target. If a later message started this conversation,
+    // the one that was to start it is now an ordinary message to it.
+    const command =
+      message.sessionId === (sessionId ?? null) ? message.command : newMessageCommand();
     const result = await submit(text, [...files], refs, courseRefs, answer, command);
     if (!result.accepted && !result.superseded) setOpeningMessage(null);
   }

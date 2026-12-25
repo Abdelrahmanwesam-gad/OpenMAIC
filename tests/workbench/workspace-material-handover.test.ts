@@ -1279,6 +1279,32 @@ describe('a request still on its way when the teacher switches conversation', ()
     });
   });
 
+  it('a failed first message goes as a new command once another one started the chat', async () => {
+    mocks.startFirstMessage.mockRejectedValueOnce(new Error('no answer'));
+    mocks.startFirstMessage.mockImplementationOnce(
+      async (input: { onCreated?: (id: string) => void }) => {
+        input.onCreated?.('session-new');
+        return { sessionId: 'session-new', elementRefsAccepted: true };
+      },
+    );
+    await render();
+    await talkAboutCourse();
+    await type(textarea(), 'First');
+    await send();
+    expect(unsent()).toMatchObject([{ text: 'First' }]);
+    await type(textarea(), 'Second');
+    await send();
+    mocks.store.sessionId = 'session-new';
+    await followPanes();
+    expect(unsent()).toMatchObject([{ text: 'First' }]);
+
+    await act(async () => retryUnsent());
+    expect(messageBodies.map((call) => call.url)).toEqual(['/api/v1/sessions/session-new/send']);
+    expect(messageBodies[0].key).toBeTruthy();
+    // The first key is taken by a request to start a conversation.
+    expect(messageBodies[0].key).not.toBe(mocks.startFirstMessage.mock.calls[0][0].command.key);
+  });
+
   it('a failed upload stays with the conversation it was picked in', async () => {
     await render();
     await talkAboutCourse();
