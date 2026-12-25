@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 
+export const DELETED_COURSE_MESSAGE =
+  'The user deleted this course. Stop working on it. Do not recreate or replace it unless the user explicitly asks.';
+
 /** Model-visible wording shared by every course-scoped tool schema. */
 export const COURSE_STAGE_ID_DESCRIPTION =
   'Target stage id obtained from create_stage or list_folder_stages.';
