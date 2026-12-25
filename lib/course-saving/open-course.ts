@@ -35,9 +35,20 @@ export function outlineStateOf(
 export function openCourseSaver(
   stageId: string,
   content: CourseContent,
+  seqs?: ReadonlyMap<string, number>,
+): CourseSaver {
+  const saver = saverOver(stageId, content, seqs);
+  setCourseSaver(saver);
+  return saver;
+}
+
+/** A saver that starts from this content of the server, without being the one of the open course. */
+export function saverOver(
+  stageId: string,
+  content: CourseContent,
   seqs: ReadonlyMap<string, number> = new Map(),
 ): CourseSaver {
-  const saver = new CourseSaver(
+  return new CourseSaver(
     stageId,
     {
       pages: new Map(
@@ -52,8 +63,6 @@ export function openCourseSaver(
     },
     askAbout,
   );
-  setCourseSaver(saver);
-  return saver;
 }
 
 /** What this tab holds of the course, with the media stored meanwhile in its place. */

@@ -203,6 +203,11 @@ export class CourseSaver {
     return this.inTurn(async () => {
       if (this.conflicts.get(sceneId) !== conflict) return;
       const server = (await this.readPages([sceneId])).get(sceneId);
+      // Whatever can fail comes first: the question stays open until all of it is here.
+      const [shown] =
+        server && keep === 'theirs'
+          ? await hydratePBLScenesFromRuntime(this.stageId, [server])
+          : [];
       this.conflicts.delete(sceneId);
       const known = this.copy.pages.get(sceneId);
       if (server) {
@@ -215,7 +220,6 @@ export class CourseSaver {
         forgetPage(this.copy, sceneId);
       }
       if (keep === 'mine') return;
-      const [shown] = server ? await hydratePBLScenesFromRuntime(this.stageId, [server]) : [];
       const local = source.read().scenes.find((scene) => scene.id === sceneId);
       // A page that comes back goes where it was.
       const order = local?.order ?? (kind === 'removed-here' ? known?.order : undefined);

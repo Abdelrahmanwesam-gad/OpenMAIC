@@ -206,6 +206,34 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('two writers of one course', () =>
     expect((await storedCourse(ownerId, other)).ids).toEqual(['x']);
   });
 
+  it('saves what was left behind also when the course is opened again before', async () => {
+    const one = await tab();
+    const other = `${id}-other`;
+    await (
+      await documents()
+    ).saveDocument({
+      stage: { id: other, name: 'Other', createdAt: 1, updatedAt: 1 },
+      scenes: [page(other, 'x', 1)],
+      outline: { outlines: [], generationComplete: true, createdAt: 1, updatedAt: 1 },
+    } as never);
+    let cut = true;
+    one.network.before = ({ method }) => {
+      if (cut && method !== 'GET') throw new TypeError('Failed to fetch');
+    };
+    one.retitle('a', 'Left behind');
+    await one.open(other);
+    await one.open(id);
+    expect(one.title('a')).toBe('Page a');
+    cut = false;
+    await vi.waitFor(async () => expect((await stored()).titles.a).toBe('Left behind'), 5_000);
+    one.retitle('b', 'After it was opened again');
+    await one.settle();
+    expect((await stored()).titles).toMatchObject({
+      a: 'Left behind',
+      b: 'After it was opened again',
+    });
+  });
+
   /**
    * Three tabs, each with its own pages to edit, and an agent, all adding,
    * editing, moving and removing at random over a network that loses answers.

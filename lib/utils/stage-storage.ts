@@ -33,6 +33,7 @@ import {
   type AppDocument,
   type AppDocumentOutline,
 } from '@/lib/document-store';
+import type { CourseSaver } from '@/lib/course-saving/course-saver';
 import { courseSaver } from '@/lib/course-saving/savers';
 import { clearAllForScene } from '@/lib/quiz/persistence';
 import { beginStageRuntimeDeletionSafely } from '@/lib/runtime/store';
@@ -145,6 +146,15 @@ async function saveCourseName(stageId: string, shown: string): Promise<void> {
 }
 
 /**
+ * A course another one took the place of. Its last changes are saved by the
+ * saver it had: opened again meanwhile, it gets a new one, which knows nothing
+ * of them.
+ */
+export interface LeftCourse {
+  saver: CourseSaver | undefined;
+}
+
+/**
  * Save what changed of a course through the Runtime's edit command, which
  * `lib/course-saving` builds from what this tab knows the server to hold.
  * Answers false when the course was deleted since `capturedEpoch`.
@@ -154,8 +164,9 @@ async function saveCourseChanges(
   dirty: readonly PendingChange[],
   data: AggregateStageData,
   capturedEpoch: number,
+  left?: LeftCourse,
 ): Promise<boolean> {
-  const { courseSource, openCourseSaver } = await courseSaving();
+  const { courseSource, openCourseSaver, saverOver } = await courseSaving();
   const isStale = () => isStageWriteStale(stageId, capturedEpoch);
   const has = (kind: PendingChange['kind']) => dirty.some((change) => change.kind === kind);
   const changes = {
@@ -164,19 +175,20 @@ async function saveCourseChanges(
     stage: has('stage'),
     outline: has('outline'),
   };
-  let saver = courseSaver(stageId);
+  let saver = left ? left.saver : courseSaver(stageId);
   if (!saver) {
     // The tab holds a course it did not read: what the server has is read first.
     const existing = await getDocumentStore().loadDocument(stageId);
     if (isStale()) return false;
     if (!existing) throw new Error(`Course ${stageId} is not on the server`);
     recordServerCourseName(stageId, existing.stage.name);
-    saver = openCourseSaver(stageId, {
+    saver = (left ? saverOver : openCourseSaver)(stageId, {
       stage: existing.stage,
       // A page this tab does not hold is none it removed.
       scenes: existing.scenes.filter(({ id }) => data.scenes.some((scene) => scene.id === id)),
       outline: existing.outline as AppDocumentOutline | undefined,
     });
+    if (left) left.saver = saver;
   }
   const source = courseSource(saver, {
     stage: data.stage,
@@ -287,6 +299,7 @@ export async function saveStageDataIncremental(
   dirty: readonly PendingChange[],
   data: AggregateStageData,
   capturedEpoch: number,
+  left?: LeftCourse,
 ): Promise<ChatSaveFailure | StaleDroppedSave> {
   const dropped = () => {
     log.info(`Dropping save for deleted/stale stage: ${stageId}`);
@@ -295,7 +308,7 @@ export async function saveStageDataIncremental(
   const has = (kind: PendingChange['kind']) => dirty.some((change) => change.kind === kind);
   if (isStageWriteStale(stageId, capturedEpoch)) return dropped();
   if (dirty.some(({ kind }) => kind !== 'currentScene' && kind !== 'chats')) {
-    if (!(await saveCourseChanges(stageId, dirty, data, capturedEpoch))) return dropped();
+    if (!(await saveCourseChanges(stageId, dirty, data, capturedEpoch, left))) return dropped();
   }
   // A delete that landed since must also fence the reading position and the
   // chats, or this save would bring back rows the deletion just cleared.

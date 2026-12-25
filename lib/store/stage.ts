@@ -30,7 +30,7 @@ import {
   type ChatStorageSnapshot,
 } from '@/lib/utils/chat-storage-core';
 import type { DocumentProducer } from '@/lib/document-store/persistence-types';
-import type { PendingChange, StaleDroppedSave } from '@/lib/utils/stage-storage';
+import type { LeftCourse, PendingChange, StaleDroppedSave } from '@/lib/utils/stage-storage';
 import { collectStageAssetRefs } from '@/lib/media/collect-stage-asset-refs';
 import { reconcileSceneMediaAllocations } from '@/lib/media/reconcile-scene-media';
 import { useCourseTimeline, type AppliedTimelineStep } from '@/lib/edit/course-timeline';
@@ -755,6 +755,7 @@ async function persistDirtySnapshot(
   dirtySnapshot: ReadonlyMap<string, PendingEntry>,
   snapshot: StagePersistenceSnapshot,
   capturedEpoch: number,
+  left?: LeftCourse,
 ): Promise<Set<string> | StaleDroppedSave | 'chats-dropped'> {
   if (!snapshot.stage) return new Set();
   // A stale capture is dropped, not retried: this covers snapshots that
@@ -782,6 +783,7 @@ async function persistDirtySnapshot(
       },
     },
     capturedEpoch,
+    left,
   );
   // A stale drop persisted nothing, and also leaves nothing to retry: the
   // fence is permanent for this capture (the deletion epoch outlives any
@@ -815,8 +817,9 @@ function leaveCourse(): void {
   const dirty = new Map(pendingChanges);
   const snapshot = persistenceSnapshot(state);
   const epoch = stageDeletionEpoch(stageId);
+  const left: LeftCourse = { saver: courseSaver(stageId) };
   departingSaves += 1;
-  void trackWholeDocumentSave(stageId, saveDepartingCourse(stageId, dirty, snapshot, epoch))
+  void trackWholeDocumentSave(stageId, saveDepartingCourse(stageId, dirty, snapshot, epoch, left))
     .catch((error) => {
       log.error(`Changes of course ${stageId} were not saved after it was left:`, error);
       noticeIfRefused(stageId, error);
@@ -837,11 +840,12 @@ async function saveDepartingCourse(
   dirty: ReadonlyMap<string, PendingEntry>,
   snapshot: StagePersistenceSnapshot,
   capturedEpoch: number,
+  left: LeftCourse,
 ): Promise<void> {
   let delayMs = DEPARTING_STAGE_RETRY_DELAY_MS;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const result = await persistDirtySnapshot(stageId, dirty, snapshot, capturedEpoch);
+      const result = await persistDirtySnapshot(stageId, dirty, snapshot, capturedEpoch, left);
       if (typeof result === 'string' || result.size === 0) return;
       // Only the chats can be left over; they have their own copy on this device.
       if (attempt > 1) return;
