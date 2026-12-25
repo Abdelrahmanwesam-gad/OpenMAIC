@@ -59,7 +59,12 @@ import {
 } from '@/lib/server/agent-runtime/material-resolver';
 import { PgAssetByteStore } from '@openmaic/storage/asset/pg-bytes';
 import { PgAssetStore, ensureAssetSchema } from '@openmaic/storage/asset/pg';
-import { assetPrincipalForOwner } from '@/lib/persistence/owner-assets';
+import { ensureDocumentSchema } from '@openmaic/storage/document/pg';
+import { ensureStageMetaSchema } from '@/lib/persistence/stage-meta';
+import {
+  assetPrincipalForOwner,
+  LEGACY_SHARED_ASSET_PRINCIPAL,
+} from '@/lib/persistence/owner-assets';
 
 import { PGlitePool } from '../persistence/_pglite-pool';
 
@@ -295,8 +300,10 @@ describe('owner-material binding across sessions', () => {
     expect(await linksOf(instance, 'session-x')).toEqual([]);
   });
 
-  it('reads image ids only for vision models in the session owner partition', async () => {
+  it('reads images visible to the session owner only for vision models', async () => {
     const { db: instance } = await makeHost();
+    await ensureDocumentSchema(instance);
+    await ensureStageMetaSchema(instance);
     await ensureAssetSchema(instance);
     const assetStore = new PgAssetStore(instance, {
       byteStore: new PgAssetByteStore(instance),
@@ -313,7 +320,8 @@ describe('owner-material binding across sessions', () => {
     const png = await sharp({ create: { width: 3000, height: 30, channels: 3, background: 'red' } })
       .png()
       .toBuffer();
-    const id = await assetStore.put(owner, new Blob([new Uint8Array(png)], { type: 'image/png' }));
+    const blob = new Blob([new Uint8Array(png)], { type: 'image/png' });
+    const id = await assetStore.put(owner, blob);
     expect(reader().description).not.toContain('ast_');
     expect(await reader().execute('call', { materialId: id } as never)).toMatchObject({
       isError: true,
@@ -323,6 +331,28 @@ describe('owner-material binding across sessions', () => {
     const image = (await read(id)).content.find((item) => item.type === 'image');
     expect(image?.type).toBe('image');
     expect((await sharp(Buffer.from(image!.data, 'base64')).metadata()).width).toBe(2048);
+
+    const legacy = await assetStore.put({ key: LEGACY_SHARED_ASSET_PRINCIPAL }, blob);
+    await instance.query(
+      `INSERT INTO document_stages (id, name, created_at, updated_at, data)
+       VALUES ('course', 'Course', 1, 1, '{}')`,
+    );
+    await instance.query(
+      "INSERT INTO stage_meta (stage_id, owner_id) VALUES ('course', 'owner-1')",
+    );
+    await instance.query(
+      `INSERT INTO document_asset_refs (stage_id, scope, scene_id, asset_id)
+       VALUES ('course', 'scene', 'slide', $1), ('course', 'scene', 'slide', $2)`,
+      [id, legacy],
+    );
+    await instance.query(
+      'UPDATE asset_entries SET committed_at = now(), expires_at = NULL WHERE id IN ($1, $2)',
+      [id, legacy],
+    );
+    expect((await read(legacy)).content[0]?.type).toBe('image');
+    expect((await read(id, 'owner-2')).content[0]?.type).toBe('image');
+    await instance.query("UPDATE stage_meta SET deleted_at = now() WHERE stage_id = 'course'");
+    expect(await read(id, 'owner-2')).toMatchObject({ isError: true });
 
     await seedOwnerMaterial(instance, 'mat_image');
     await instance.query(

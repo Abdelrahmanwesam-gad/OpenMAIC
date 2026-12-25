@@ -10,7 +10,7 @@
  * owner's own entries, legacy shared entries, and other owners' committed
  * entries that a live course references.
  */
-import { AssetNotFoundError, toAssetId, type AssetStore } from '@openmaic/storage';
+import { AssetNotFoundError, toAssetId } from '@openmaic/storage';
 
 import { assetPrincipalForOwner, createOwnerAssetStore } from './owner-assets';
 import { getServerPersistenceProvider } from './server-provider';
@@ -36,23 +36,14 @@ export async function resolveOwnedAsset(
   connectionString: string,
   maxByteLength: number | undefined,
 ): Promise<OwnedAssetResolution> {
-  const provider = await getServerPersistenceProvider(connectionString);
-  const assetStore = createOwnerAssetStore(provider.assetStore, {
-    ownerId,
-    queryable: provider.pool,
-  });
-  return resolveAssetFromStore(assetStore, assetId, ownerId, maxByteLength);
-}
-
-/** Apply the same bounded read to a store with the caller's chosen sharing policy. */
-export async function resolveAssetFromStore(
-  assetStore: AssetStore,
-  assetId: string,
-  ownerId: string,
-  maxByteLength: number | undefined,
-): Promise<OwnedAssetResolution> {
   const assetPrincipal = assetPrincipalForOwner(ownerId);
+
   try {
+    const provider = await getServerPersistenceProvider(connectionString);
+    const assetStore = createOwnerAssetStore(provider.assetStore, {
+      ownerId,
+      queryable: provider.pool,
+    });
     const ref = toAssetId(assetId);
     // Size check BEFORE materialization: `identify` reads only the registry
     // row (recorded byte length), never the bytes, so an oversized asset is

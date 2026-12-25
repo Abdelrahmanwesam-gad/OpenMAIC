@@ -30,7 +30,7 @@ import {
   type OwnerMaterialEntry,
 } from '@/lib/persistence/session-material-links';
 import type { OwnerMaterialRecord } from '@/lib/persistence/owner-materials';
-import { resolveAssetFromStore } from '@/lib/persistence/resolve-server-asset';
+import { resolveOwnedAsset } from '@/lib/persistence/resolve-server-asset';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { assertOriginalAllowed } from '@/lib/server/material-extraction/authorize';
 import {
@@ -51,9 +51,10 @@ import {
   resolveSessionMaterialText,
 } from './session-materials';
 
-/** An agent may read the session owner's pool, without the public course viewer's sharing fallback. */
+/** Use the same asset visibility as the course viewer, subject to upload authorization. */
 export async function readMaterialImageAsset(ownerId: string, assetId: string) {
-  const { assetStore, pool } = await getServerPersistenceProvider(process.env.DATABASE_URL ?? '');
+  const connectionString = process.env.DATABASE_URL ?? '';
+  const { pool } = await getServerPersistenceProvider(connectionString);
   // Naming an upload by its pool id must not bypass the host's material decision.
   const originals = await pool.query<Pick<OwnerMaterialRecord, 'kind' | 'extraction'>>(
     `SELECT kind, extraction FROM owner_material
@@ -61,7 +62,7 @@ export async function readMaterialImageAsset(ownerId: string, assetId: string) {
     [ownerId, assetId],
   );
   for (const row of originals.rows) assertOriginalAllowed(row);
-  return resolveAssetFromStore(assetStore, assetId, ownerId, 50 * 1024 * 1024);
+  return resolveOwnedAsset(assetId, ownerId, connectionString, 50 * 1024 * 1024);
 }
 
 /** `session`: what the conversation attached or made. `library`: the owner's whole library. */
