@@ -351,10 +351,12 @@ missing or deleted course, answer `404 NOT_FOUND` without saying why.
   and a page an edit does not name is never removed. Moving a page writes its
   position only, so it cannot conflict. An accepted edit leaves each page it wrote
   at `baseSeq + 1`, so a client goes on without reading the course again.
-- **Keys of edits are kept for 24 hours**, unlike those of other commands: an
-  editor saves after every pause in typing. The owner's next edit drops the older
-  ones. A client that sends an edit again after that gets a conflict, never a
-  second application, because the pages have moved past its `baseSeq`.
+- **Keys of edits to existing pages are kept for 24 hours**, unlike those of
+  other commands: an editor saves after every pause in typing. The owner's next
+  edit drops the older ones. A client that sends such an edit again after that
+  gets a conflict, never a second application, because the pages have moved past
+  its `baseSeq`. An edit that adds or moves a page, or changes the settings or the
+  outline, has no such guard, and its key stays.
 - **Ids** have no length limit: an imported or browser-created course may have
   any.
 
