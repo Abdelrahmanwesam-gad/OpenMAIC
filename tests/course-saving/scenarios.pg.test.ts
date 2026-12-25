@@ -260,6 +260,28 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('saving a course from the editor',
     expect(await stored()).toMatchObject({ ids: ['a', 'b', 'c', 'new'], titles: { a: 'Edited' } });
   });
 
+  it('keeps the order of an old course whose pages share a place', async () => {
+    await (
+      await getOwnerScopedDocumentStore(ownerId)
+    ).saveDocument({
+      stage: { id, name: 'Plants', createdAt: 1, updatedAt: 1 },
+      scenes: [page(id, 'a', 0), page(id, 'b', 0), page(id, 'c', 0), page(id, 'd', 1)],
+    } as never);
+    const one = await tab();
+    expect(one.pages().map(({ id }) => id)).toEqual(['a', 'b', 'c', 'd']);
+    one.retitle('a', 'First');
+    await one.settle();
+    expect(await stored()).toMatchObject({ ids: ['a', 'b', 'c', 'd'], titles: { a: 'First' } });
+    one.retitle('b', 'Second');
+    one.retitle('c', 'Third');
+    await one.settle();
+    expect(await stored()).toMatchObject({
+      ids: ['a', 'b', 'c', 'd'],
+      titles: { a: 'First', b: 'Second', c: 'Third' },
+    });
+    expect(one.conflicts()).toEqual([]);
+  });
+
   it('saves across a restart of the Runtime', async () => {
     const one = await tab();
     one.retitle('a', 'Before');

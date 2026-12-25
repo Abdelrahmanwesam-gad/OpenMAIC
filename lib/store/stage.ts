@@ -1198,8 +1198,8 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
       // The run producing this course writes it; the server refuses anyone else.
       if (isServerGeneratingStage(stage.id)) return false;
 
-      // Epoch captured with the state read above: a deletion during the PBL
-      // preparation await below permanently invalidates this write.
+      // Epoch captured with the state read above: a deletion during the save
+      // below permanently invalidates this write.
       const capturedEpoch = stageDeletionEpoch(stage.id);
       const pendingAtStart = new Map(pendingChanges);
       // Only the incremental flush advances a scoped chat baseline. Two saves
@@ -1208,13 +1208,13 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
       const scoped = chatSnapshot.managedTypes !== undefined;
       if (scoped) pendingAtStart.delete('chats');
       try {
-        const persistedScenes = await preparePBLScenesForDocumentPersistence(stage.id, scenes);
         const { saveStageData } = await loadStageStorageModule();
         const result = await saveStageData(
           stage.id,
           {
             stage,
-            scenes: persistedScenes,
+            // With the learner's part of a project, which the save stores apart.
+            scenes,
             currentSceneId,
             ...(scoped ? { chats: null } : { chats, chatSnapshot }),
             outline: {

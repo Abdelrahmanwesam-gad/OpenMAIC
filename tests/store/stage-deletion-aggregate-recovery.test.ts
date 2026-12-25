@@ -164,6 +164,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('a save of the whole course that the user leaves', () => {
+  it('stores the learner’s part of the pages from what the course held', async () => {
+    const held = [{ ...makeScene('scene-1', stageId), learner: 'progress' } as unknown as Scene];
+    useStageStore.setState({ scenes: held });
+    prepareMock.mockImplementation(async (_stageId: string, scenes: Scene[]) =>
+      scenes.map((scene) => makeScene(scene.id, stageId)),
+    );
+    fakeStore.loadDocument.mockImplementation(async (id: string) => {
+      useStageStore.getState().clearStore();
+      return runtime.loadDocument(id);
+    });
+
+    await useStageStore.getState().saveToStorage();
+
+    expect(prepareMock.mock.calls).toEqual([[stageId, held]]);
+  });
+});
+
 describe('failed-deletion recovery of direct aggregate saves', () => {
   it('re-persists a fenced in-flight aggregate save after the deletion fails before removing the document', async () => {
     // The aggregate save is mid-flight (parked in scene preparation, epoch

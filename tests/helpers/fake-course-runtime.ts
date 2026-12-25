@@ -184,6 +184,9 @@ export class FakeCourseRuntime {
       this.putStage(courseId, { name: String(body.name) });
     } else {
       this.edits.push(body as EditCourseBody);
+      const { scenes = [], moved = [] } = body as EditCourseBody;
+      const orders = [...moved, ...scenes.map(({ content }) => content)].map(({ order }) => order);
+      if (new Set(orders).size < orders.length) return refusal(400, 'INVALID_REQUEST');
       if (!this.edit(course, body as EditCourseBody)) return refusal(409, 'COURSE_CONFLICT');
     }
     const receipt = { resource: { type: 'course', id: courseId, seq: course.seq } };

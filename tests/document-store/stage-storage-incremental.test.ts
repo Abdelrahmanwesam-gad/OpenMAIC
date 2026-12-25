@@ -110,6 +110,14 @@ beforeEach(() => {
 });
 
 describe('saveStageDataIncremental', () => {
+  it('writes no page when the learner’s part of it could not be stored', async () => {
+    prepareScenes.mockRejectedValueOnce(new Error('runtime unavailable'));
+    await expect(
+      saveStageData('stage-1', { ...data, scenes: titled(0, 'Changed') }, 0),
+    ).rejects.toThrow('runtime unavailable');
+    expect(runtime.edits).toEqual([]);
+  });
+
   it('prepares and writes exactly one dirty scene', async () => {
     const changed = titled(1, 'Changed');
     await saveStageDataIncremental(

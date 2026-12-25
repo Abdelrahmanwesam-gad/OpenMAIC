@@ -81,7 +81,7 @@ function changedFields(
 }
 
 /** The order of each page, no two alike: pages of an old course may share one. */
-function distinctOrders(scenes: readonly Scene[]): Map<string, number> {
+function distinctOrders(scenes: readonly Pick<Scene, 'id' | 'order'>[]): Map<string, number> {
   let last = -Infinity;
   const sorted = [...scenes].sort((a, b) => a.order - b.order);
   return new Map(
@@ -101,7 +101,13 @@ export function planCourseEdit(
   conflicted: ReadonlySet<string> = new Set(),
 ): CourseEditPlan | null {
   const now = Date.now();
-  const orders = changes.structure ? distinctOrders(content.scenes) : undefined;
+  // Pages sharing a place on the server are set apart when one is written, or the
+  // server would put the others last. Only a tab that changed the order says more.
+  const orders = distinctOrders(
+    changes.structure
+      ? content.scenes
+      : content.scenes.map(({ id, order }) => ({ id, order: copy.pages.get(id)?.order ?? order })),
+  );
   const scenes: NonNullable<EditCourseBody['scenes']> = [];
   const moved: NonNullable<EditCourseBody['moved']> = [];
   const removed: NonNullable<EditCourseBody['removed']> = [];
@@ -112,12 +118,11 @@ export function planCourseEdit(
   for (const scene of content.scenes) {
     const known = copy.pages.get(scene.id);
     const touched = changes.pages.has(scene.id);
-    if (!touched && !changes.structure) continue;
-    // Its place is this tab's to say only when the tab changed the order.
-    const order = orders?.get(scene.id) ?? known?.order ?? scene.order;
+    const order = orders.get(scene.id)!;
     const blocked = conflicted.has(scene.id);
     if (blocked && !known) continue;
-    if (!blocked && !(known && isSamePage(known.scene, scene, { measured: touched }))) {
+    const isWritable = !blocked && (touched || changes.structure);
+    if (isWritable && !(known && isSamePage(known.scene, scene, { measured: touched }))) {
       const page = {
         // The learner's part of a project is stored apart from the course.
         ...pblSceneAsPersisted(scene),
@@ -133,6 +138,10 @@ export function planCourseEdit(
       moved.push({ id: scene.id, order });
       movedFrom.set(scene.id, known.seq);
     }
+  }
+  if (!changes.structure && scenes.length === 0) {
+    moved.length = 0;
+    movedFrom.clear();
   }
   if (changes.structure) {
     const present = new Set(content.scenes.map((scene) => scene.id));
