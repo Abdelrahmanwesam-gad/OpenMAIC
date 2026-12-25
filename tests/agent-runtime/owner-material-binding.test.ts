@@ -9,6 +9,8 @@
  * read it through the resolver, and a session that held a copy from before
  * links keeps it.
  */
+import sharp from 'sharp';
+import { buildMaterialTools } from '@/lib/server/agent-runtime/material-tools';
 import { createHash } from 'node:crypto';
 
 import { PGlite } from '@electric-sql/pglite';
@@ -291,6 +293,47 @@ describe('owner-material binding across sessions', () => {
       ).rejects.toThrow('unavailable');
     }
     expect(await linksOf(instance, 'session-x')).toEqual([]);
+  });
+
+  it('reads image ids only for vision models in the session owner partition', async () => {
+    const { db: instance } = await makeHost();
+    await ensureAssetSchema(instance);
+    const assetStore = new PgAssetStore(instance, {
+      byteStore: new PgAssetByteStore(instance),
+      withTransaction: nodePostgresTransaction(instance),
+    });
+    mocks.getServerPersistenceProvider.mockResolvedValue({ pool: instance, assetStore });
+    const reader = (imageAssetOwnerId?: string) =>
+      buildMaterialTools({ sessionId: 'session-1', imageAssetOwnerId }).find(
+        (t) => t.name === 'read_material',
+      )!;
+    const read = (materialId: string, owner = 'owner-1') =>
+      reader(owner).execute('call', { materialId } as never);
+    const owner = assetPrincipalForOwner('owner-1');
+    const png = await sharp({ create: { width: 3000, height: 30, channels: 3, background: 'red' } })
+      .png()
+      .toBuffer();
+    const id = await assetStore.put(owner, new Blob([new Uint8Array(png)], { type: 'image/png' }));
+    expect(reader().description).not.toContain('ast_');
+    expect(await reader().execute('call', { materialId: id } as never)).toMatchObject({
+      isError: true,
+    });
+    expect(await read(id, 'owner-2')).toMatchObject({ isError: true });
+    expect(await read('ast_missing')).toMatchObject({ isError: true });
+    const image = (await read(id)).content.find((item) => item.type === 'image');
+    expect(image?.type).toBe('image');
+    expect((await sharp(Buffer.from(image!.data, 'base64')).metadata()).width).toBe(2048);
+
+    await seedOwnerMaterial(instance, 'mat_image');
+    await instance.query(
+      "UPDATE owner_material SET asset_id = $1, mime = 'image/png' WHERE id = 'mat_image'",
+      [id],
+    );
+    expect((await read(id)).content[0]?.type).toBe('image');
+    await instance.query("UPDATE owner_material SET extraction = $1 WHERE id = 'mat_image'", [
+      JSON.stringify({ status: 'failed', reasonCode: 'refused' }),
+    ]);
+    await expect(read(id)).rejects.toThrow('refused');
   });
 
   it('reads an upload that exists only in the pool next to one from before it', async () => {

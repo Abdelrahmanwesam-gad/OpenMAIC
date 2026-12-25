@@ -2133,6 +2133,7 @@ async function executeSession(
               }),
           });
           const materialTools = buildMaterialTools({
+            imageAssetOwnerId: supportsVision ? meta.ownerId : undefined,
             sessionId: id,
             onLibraryChanged: onMaterialLibraryChanged,
             extractionWatcher,
