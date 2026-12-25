@@ -102,6 +102,13 @@ const NOT_FROM_THE_RUNTIME = new Set([
   'date',
 ]);
 
+/** The commands `authorizeStart` is asked about. */
+const ADMITTED_WITH_COOKIES: ReadonlySet<OperationId> = new Set<OperationId>([
+  'startGeneration',
+  'confirmGenerationOutline',
+  'retryGeneration',
+]);
+
 /**
  * The commands `authorizeSessionTurn` and `authorizeUpload` are asked about.
  * They are not given the cookies.
@@ -115,7 +122,7 @@ const ADMITTED_BY_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
 
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {
   if (!caller) return new Headers();
-  if (operationId === 'startGeneration') return callerHeaders(caller);
+  if (ADMITTED_WITH_COOKIES.has(operationId)) return callerHeaders(caller);
   if (!ADMITTED_BY_THE_HOST.has(operationId)) return new Headers();
   const headers = callerHeaders(caller);
   headers.delete('cookie');
