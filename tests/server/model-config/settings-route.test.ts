@@ -138,7 +138,7 @@ describe('/api/model-config', () => {
       })
     ).json();
     expect(saved.providers).toContainEqual(
-      expect.objectContaining({ id: 'mine', accountModelsUrl: '/api/chatgpt-plan/models' }),
+      expect.objectContaining({ id: 'mine', accountPlan: 'chatgpt-plan' }),
     );
     (await import('@/lib/server/model-config/runtime')).setDeploymentConfigForTests({
       layer: {
@@ -153,14 +153,14 @@ describe('/api/model-config', () => {
     });
     const reloaded = await (await get('personal')).json();
     expect(reloaded.providers).toContainEqual(
-      expect.objectContaining({ id: 'personal', accountModelsUrl: '/api/chatgpt-plan/models' }),
+      expect.objectContaining({ id: 'personal', accountPlan: 'chatgpt-plan' }),
     );
     expect(reloaded.providers.some((p: { id: string }) => p.id === 'mine')).toBe(false);
     resetOwnerAuthenticationForTests();
     configureOwnerAuthentication({ methods: [sessionMethod, singleUserAuthMethod()] });
     const hosted = await (await get('alice')).json();
     expect(hosted.providers.find((p: { id: string }) => p.id === 'personal')).not.toHaveProperty(
-      'accountModelsUrl',
+      'accountPlan',
     );
     expect(accountModels).not.toHaveBeenCalled();
   });

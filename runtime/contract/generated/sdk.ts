@@ -4678,13 +4678,15 @@ export class RuntimeApiError extends Error {
   readonly status: number;
   readonly code: string;
   readonly reason?: string;
+  readonly messageKey?: string;
 
-  constructor(status: number, code: string, message: string, reason?: string) {
+  constructor(status: number, code: string, message: string, reason?: string, messageKey?: string) {
     super(message);
     this.name = 'RuntimeApiError';
     this.status = status;
     this.code = code;
     this.reason = reason;
+    this.messageKey = messageKey;
   }
 }
 
@@ -4698,6 +4700,7 @@ export function encodePrincipal(principal: Principal): string {
 
 async function errorOf(response: Response): Promise<RuntimeApiError> {
   let reason: string | undefined;
+  let messageKey: string | undefined;
   let code = `HTTP_${response.status}`;
   let message = response.statusText || code;
   try {
@@ -4705,12 +4708,13 @@ async function errorOf(response: Response): Promise<RuntimeApiError> {
     if (body.error && typeof body.error.code === 'string') {
       code = body.error.code;
       if (typeof body.error.reason === 'string') reason = body.error.reason;
+      if (typeof body.error.messageKey === 'string') messageKey = body.error.messageKey;
       message = typeof body.error.message === 'string' ? body.error.message : code;
     }
   } catch {
     // Not an ErrorBody: keep the status.
   }
-  return new RuntimeApiError(response.status, code, message, reason);
+  return new RuntimeApiError(response.status, code, message, reason, messageKey);
 }
 
 /**

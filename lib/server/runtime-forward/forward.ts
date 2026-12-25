@@ -162,8 +162,9 @@ export async function callRuntime(call: RuntimeCall): Promise<Response> {
     if (!call.signal?.aborted) log.warn(`${call.operationId}: the Runtime is unreachable:`, error);
     throw new RuntimeUnavailableError(error);
   }
-  if (response.status === 401) {
+  if (response.status === 401 && response.headers.has('www-authenticate')) {
     // About this server's key, not the browser's identity, which was resolved.
+    // An operation's own 401, such as an account that has to sign in, has no challenge.
     void response.body?.cancel().catch(() => {});
     log.error(
       `The Runtime refused this server's credentials: ${SERVICE_KEY_ENV} must be the same on both`,

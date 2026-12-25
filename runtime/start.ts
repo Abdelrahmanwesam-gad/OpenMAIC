@@ -51,6 +51,21 @@ import { pblStudyHandlers } from '@/runtime/handlers/pbl-studies';
 import { pblWorkspaceHandlers } from '@/runtime/handlers/pbl-workspace';
 import { streamNotifications } from '@/runtime/handlers/notifications';
 import {
+  acknowledgePlanNotice,
+  cancelPlanOrder,
+  cancelPlanSignIn,
+  checkPlanOrder,
+  checkPlanSignIn,
+  completePlanSignIn,
+  disconnectPlan,
+  forgetPlanRegistration,
+  getPlanConnection,
+  getPlanShop,
+  listPlanModels,
+  orderFromPlan,
+  startPlanSignIn,
+} from '@/runtime/handlers/plans';
+import {
   answerSessionQuestion,
   cancelSession,
   createSession,
@@ -166,6 +181,19 @@ const handlers: HandlerTable = {
   renameMaterialFolder,
   deleteMaterialFolder,
   streamNotifications,
+  getPlanConnection,
+  listPlanModels,
+  startPlanSignIn,
+  checkPlanSignIn,
+  cancelPlanSignIn,
+  completePlanSignIn,
+  acknowledgePlanNotice,
+  forgetPlanRegistration,
+  disconnectPlan,
+  getPlanShop,
+  orderFromPlan,
+  checkPlanOrder,
+  cancelPlanOrder,
 };
 
 /**

@@ -16,6 +16,7 @@ export const enabledFeatures = (): RuntimeFeature[] => [
   ...(isAgentRuntimeConfigured() ? (['sessions'] as const) : []),
   'materials',
   'notifications',
+  'plans',
 ];
 
 export const getCapabilities: OperationHandler<'getCapabilities'> = async ({ caller }) =>
