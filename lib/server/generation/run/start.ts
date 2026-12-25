@@ -195,5 +195,9 @@ async function admitStart(
       request: start.request,
       origin: start.origin,
     }));
-  return { id, ...ownerRunLimits(admission?.limits), attributes: admission?.attributes };
+  return {
+    id,
+    ...ownerRunLimits(admission?.limits),
+    attributes: admission && (admission.attributes ?? {}),
+  };
 }
