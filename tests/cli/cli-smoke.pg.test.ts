@@ -392,6 +392,23 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('the openmaic command', () => {
     expect(await finished(['courses', 'show', id])).toMatchObject(refused('NOT_FOUND'));
   }, 60_000);
 
+  it('changes the profile and shows it', async () => {
+    const receipt = { duplicate: false, resource: { type: 'profile', id: 'profile' } };
+    for (const args of [
+      ['--nickname', 'Ada', '--bio', '光合作用 🌱'],
+      ['--nickname', 'Grace'],
+    ]) {
+      expect(await finished(['profile', 'set', ...args])).toMatchObject({
+        code: 0,
+        lines: [receipt],
+        stderr: '',
+      });
+    }
+    expect((await finished(['profile', 'show'])).lines).toMatchObject([
+      { seq: 2, nickname: 'Grace', bio: '光合作用 🌱', avatar: '' },
+    ]);
+  }, 60_000);
+
   it('uploads files, also across a restart of the runtime, and teaches from one', async () => {
     const folder = path.join(directory, '我的 课件');
     fs.mkdirSync(folder);
