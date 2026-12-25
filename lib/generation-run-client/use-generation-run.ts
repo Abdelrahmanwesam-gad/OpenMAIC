@@ -61,13 +61,15 @@ export function useGenerationRun(
     followerRef.current = follower;
     void follower.start();
     // A page shown again reads the run at once (a throttled tab may have
-    // missed polls, or its stream may have dropped).
+    // missed polls, or its stream may have dropped); so does a sign-in.
     const onVisible = () => {
       if (document.visibilityState === 'visible') void follower.wake('visible');
     };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('auth-change', onVisible);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('auth-change', onVisible);
       follower.close();
       if (followerRef.current === follower) followerRef.current = null;
     };
