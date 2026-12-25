@@ -16,7 +16,11 @@ import { newCommandId } from '@/lib/utils/command-id';
 import { isAnswerLost, sendCommand } from '@/lib/utils/runtime-command';
 import { fetchScenesByIds, fetchStageManifest, sceneSeqOf } from '@/lib/workbench/stage-freshness';
 import type { Scene } from '@/lib/types/stage';
-import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
+import {
+  createRuntimeClient,
+  IDEMPOTENCY_KEY_HEADER,
+  RuntimeApiError,
+} from '@/runtime/contract/generated/sdk';
 
 import {
   forgetPage,
@@ -36,6 +40,8 @@ import {
 export const KEEPALIVE_BUDGET_BYTES = 48 * 1024;
 
 let keepaliveBytes = 0;
+/** The commands with a request on its way now that outlives the page. */
+const outliving = new Set<string>();
 
 const byteLength = (text: string) => new TextEncoder().encode(text).byteLength;
 
@@ -46,11 +52,14 @@ const runtime = createRuntimeClient({
     // A small save goes on when the page closes while it is on its way.
     const bytes = typeof init?.body === 'string' ? byteLength(init.body) : Infinity;
     const keepalive = keepaliveBytes + bytes <= KEEPALIVE_BUDGET_BYTES;
+    const key = new Headers(init?.headers).get(IDEMPOTENCY_KEY_HEADER);
     if (keepalive) keepaliveBytes += bytes;
+    if (keepalive && key) outliving.add(key);
     try {
       return await fetch(url, { ...init, credentials: 'include', keepalive });
     } finally {
       if (keepalive) keepaliveBytes -= bytes;
+      if (key) outliving.delete(key);
     }
   },
 });
@@ -79,11 +88,10 @@ export interface PageConflict {
   readonly position: number;
 }
 
+/** On its way, or its answer was lost and it goes out again. */
 interface PendingCommand {
   readonly key: string;
   readonly plan: CourseEditPlan;
-  /** On its way now; otherwise its answer was lost and it goes out again. */
-  sending: boolean;
 }
 
 /** A conflict that keeps coming back is left to the save queue's next attempt. */
@@ -125,7 +133,7 @@ export class CourseSaver {
           await this.reconcile(plan.unknown, source);
           continue;
         }
-        const command = { key: newCommandId('edit-course'), plan, sending: false };
+        const command = { key: newCommandId('edit-course'), plan };
         if (await this.send(command, source)) return true;
       }
       throw new Error(`The pages of course ${this.stageId} keep changing on the server`);
@@ -148,9 +156,8 @@ export class CourseSaver {
     // What is on its way may still land: with nothing else to say, it was undone here.
     if (!plan) return { losesChanges: this.conflicts.size > 0 || !!underway, settled: null };
     if (underway && JSON.stringify(wireOf(underway)) === JSON.stringify(wireOf(plan))) {
-      // Already on its way; it outlives the page when it is small enough.
-      const fits = byteLength(JSON.stringify(underway.body)) <= KEEPALIVE_BUDGET_BYTES;
-      return { losesChanges: !this.command!.sending || !fits, settled: null };
+      // Nothing to send again; between two attempts there is no request to outlive the page.
+      return { losesChanges: !outliving.has(this.command!.key), settled: null };
     }
     const bytes = byteLength(JSON.stringify(plan.body));
     if (
@@ -255,7 +262,6 @@ export class CourseSaver {
   private async send(command: PendingCommand, source: CourseSource): Promise<boolean> {
     const { key, plan } = command;
     this.command = command;
-    command.sending = true;
     try {
       await sendCommand(
         'edit-course',
@@ -264,7 +270,6 @@ export class CourseSaver {
         key,
       );
     } catch (error) {
-      command.sending = false;
       if (isAnswerLost(error)) throw error;
       this.command = null;
       if (!isConflict(error)) throw error;

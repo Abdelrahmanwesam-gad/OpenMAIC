@@ -71,6 +71,47 @@ describe('the answer to a question about a page', () => {
 });
 
 describe('leaving the page', () => {
+  it('asks while a save waits to be sent again, not while it is on its way', async () => {
+    const runtime = new FakeCourseRuntime();
+    vi.stubGlobal('fetch', runtime.fetch);
+    runtime.seed(stage, [page('Before')]);
+    const content = { stage, scenes: [page('Mine')] };
+    const saver = new CourseSaver(
+      'course',
+      {
+        pages: new Map([['a', { scene: page('Before'), order: 1, seq: 1 }]]),
+        gone: new Set(),
+        stage,
+        outline: undefined,
+      },
+      () => undefined,
+    );
+    const changes = { pages: new Set(['a']), structure: false, stage: false, outline: false };
+    const leave = () => saver.saveOnUnload(content, changes);
+    let onItsWay: ReturnType<typeof leave> | undefined;
+    runtime.before = () => {
+      onItsWay ??= leave();
+      throw new TypeError('Failed to fetch');
+    };
+    vi.useFakeTimers();
+    const saved = saver.save(
+      { read: () => content, replacePages: () => undefined },
+      changes,
+      () => false,
+    );
+    // The first attempt failed, and the pause before the second has begun.
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+    expect(onItsWay).toEqual({ losesChanges: false, settled: null });
+    expect(leave()).toEqual({ losesChanges: true, settled: null });
+
+    runtime.before = undefined;
+    await vi.runAllTimersAsync();
+    await expect(saved).resolves.toBe(true);
+    expect(runtime.scene('course', 'a')?.title).toBe('Mine');
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it('asks when only the learner’s part of a project changed', () => {
     const project = {
       ...page('Project'),
