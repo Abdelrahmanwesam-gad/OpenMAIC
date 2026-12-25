@@ -138,6 +138,34 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('profile and preferences over the 
     expect(await refusal(client.updatePreferences(late))).toEqual(CONFLICT);
   });
 
+  it('removes the voice with null, and nothing else', async () => {
+    const client = kernel.as(owner());
+    const voice = { providerId: 'openai-tts', voiceId: 'nova' };
+    await client.updatePreferences({
+      idempotencyKey: newKey(),
+      body: { voice, speechSpeed: 1.5, agentVoices: [{ agentId: 'a', ...voice }] },
+    });
+    const removal = { idempotencyKey: newKey(), body: { voice: null, autoPlayLecture: true } };
+    expect((await client.updatePreferences(removal)).seq).toBe(2);
+    const left = {
+      speechSpeed: 1.5,
+      autoPlayLecture: true,
+      agentVoices: [{ agentId: 'a', ...voice }],
+    };
+    expect(await client.getPreferences()).toEqual({ seq: 2, ...left });
+
+    // A key that is repeated does not remove a voice chosen since.
+    await client.updatePreferences({ idempotencyKey: newKey(), body: { voice } });
+    expect(await client.updatePreferences(removal)).toMatchObject({ duplicate: true, seq: 2 });
+    expect(await client.getPreferences()).toEqual({ seq: 3, voice, ...left });
+
+    const none = { idempotencyKey: newKey(), body: { speechSpeed: null } };
+    expect(await refusal(client.updatePreferences(none as never))).toEqual({
+      status: 400,
+      code: 'INVALID_REQUEST',
+    });
+  });
+
   it('applies a repeated key once, and keeps nothing of the request but its hash', async () => {
     const ownerId = owner();
     const client = kernel.as(ownerId);

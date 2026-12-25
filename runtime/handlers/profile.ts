@@ -11,8 +11,8 @@ import type { AuthenticatedCaller } from '@/runtime/server/auth';
 import { isOwnerRetired } from '@/lib/persistence/owner-merges';
 import {
   readOwnerProfilePart,
+  type OwnerProfileChange,
   type OwnerProfilePart,
-  type OwnerProfileParts,
 } from '@/lib/persistence/owner-profiles';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { OwnerProfileConflictError, updateOwnerProfileOnce } from '@/lib/server/owner-profile';
@@ -34,7 +34,7 @@ async function update<Part extends OwnerProfilePart>(
   caller: AuthenticatedCaller,
   idempotencyKey: string,
   part: Part,
-  { expectedSeq, ...change }: OwnerProfileParts[Part] & { expectedSeq?: number },
+  { expectedSeq, ...change }: OwnerProfileChange<Part> & { expectedSeq?: number },
 ) {
   if (hasNone(caller)) return notFound();
   return ownerCommand(
@@ -45,7 +45,7 @@ async function update<Part extends OwnerProfilePart>(
         caller.principal,
         idempotencyKey,
         part,
-        change as OwnerProfileParts[Part],
+        change as OwnerProfileChange<Part>,
         expectedSeq,
       ),
     (error) =>

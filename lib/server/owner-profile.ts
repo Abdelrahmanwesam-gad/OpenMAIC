@@ -5,8 +5,8 @@
 import { withOwnerTransaction } from '@/lib/persistence/owner-transaction';
 import {
   updateOwnerProfilePart,
+  type OwnerProfileChange,
   type OwnerProfilePart,
-  type OwnerProfileParts,
 } from '@/lib/persistence/owner-profiles';
 import { acceptCommandIn, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
 import type { OwnerPrincipal } from '@/lib/server/identity/types';
@@ -23,7 +23,7 @@ export function updateOwnerProfileOnce<Part extends OwnerProfilePart>(
   principal: OwnerPrincipal,
   key: string,
   part: Part,
-  change: OwnerProfileParts[Part],
+  change: OwnerProfileChange<Part>,
   expectedSeq?: number,
 ): Promise<AcceptedCommand> {
   const command = { type: part, action: 'update', key, request: { change, expectedSeq } };

@@ -95,7 +95,9 @@ export function resolveASRLanguage(
 }
 
 /** The owner's preferences as they are compared and saved: the agent choice is one of them. */
-export type PersonPreferences = Omit<Preferences, 'seq' | 'agentMode' | 'agentIds'> & {
+export type PersonPreferences = Omit<Preferences, 'seq' | 'voice' | 'agentMode' | 'agentIds'> & {
+  /** Null: none is chosen, or the chosen one was removed. */
+  voice?: Preferences['voice'] | null;
   agents?: { mode: 'preset' | 'auto'; ids?: string[] };
 };
 

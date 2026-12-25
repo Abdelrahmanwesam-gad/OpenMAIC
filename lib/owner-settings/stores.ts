@@ -135,6 +135,8 @@ const fits = (id: string) => id.length > 0 && id.length <= MAX_ID_LENGTH;
 
 function narrator(settings: SettingsState): PersonPreferences['voice'] {
   const { ttsVoice, ttsVoiceProviderId, ttsVoiceAccount } = settings;
+  // Deleting the chosen voice leaves an empty one.
+  if (!ttsVoice || (ttsVoice === defaultSettings.ttsVoice && !ttsVoiceProviderId)) return null;
   if (![ttsVoice, ttsVoiceProviderId, ttsVoiceAccount ?? ' '].every(fits)) return undefined;
   return {
     providerId: ttsVoiceProviderId,

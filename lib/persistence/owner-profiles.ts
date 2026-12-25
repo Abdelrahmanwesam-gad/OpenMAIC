@@ -44,6 +44,11 @@ export interface OwnerProfileParts {
 /** The names of the two parts are also those of their columns. */
 export type OwnerProfilePart = keyof OwnerProfileParts;
 
+/** The fields to change; one that is null is removed. */
+export type OwnerProfileChange<Part extends OwnerProfilePart> = {
+  [Field in keyof OwnerProfileParts[Part]]: OwnerProfileParts[Part][Field] | null;
+};
+
 export async function readOwnerProfilePart<Part extends OwnerProfilePart>(
   db: Queryable,
   ownerId: string,
@@ -65,18 +70,21 @@ export async function updateOwnerProfilePart<Part extends OwnerProfilePart>(
   tx: Queryable,
   ownerId: string,
   part: Part,
-  change: OwnerProfileParts[Part],
+  change: OwnerProfileChange<Part>,
   expectedSeq?: number,
 ): Promise<number | null> {
   await tx.query('INSERT INTO owner_profiles (owner_id) VALUES ($1) ON CONFLICT DO NOTHING', [
     ownerId,
   ]);
+  const removed = Object.entries(change).flatMap(([field, value]) =>
+    value === null ? [field] : [],
+  );
   const { rows } = await tx.query<{ seq: string }>(
     `UPDATE owner_profiles
-        SET ${part} = ${part} || $2::jsonb, ${part}_seq = ${part}_seq + 1, updated_at = now()
+        SET ${part} = (${part} || $2::jsonb) - $4::text[], ${part}_seq = ${part}_seq + 1, updated_at = now()
       WHERE owner_id = $1 AND ${part}_seq = COALESCE($3::bigint, ${part}_seq)
       RETURNING ${part}_seq AS seq`,
-    [ownerId, encodeJson(change, `owner ${part}`), expectedSeq ?? null],
+    [ownerId, encodeJson(change, `owner ${part}`), expectedSeq ?? null, removed],
   );
   return rows[0] ? Number(rows[0].seq) : null;
 }

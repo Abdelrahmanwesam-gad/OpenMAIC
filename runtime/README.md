@@ -426,6 +426,8 @@ own `seq`; 0 is before the first change.
 - **Who has none**: a `shared` owner, whose people each keep their own in their
   browser, and an owner created for the very request (assurance `minted`). All
   four operations answer them `404 NOT_FOUND`.
+- **A change** keeps what it leaves out. `voice: null` removes the chosen voice, and
+  `GET /v1/preferences` then leaves it out.
 - **A generation** started without `learnerProfile` takes the nickname and the bio
   of the stored profile (`lib/server/generation/run/start.ts`). One that carries
   a `learnerProfile`, an empty one included, keeps that. The host's

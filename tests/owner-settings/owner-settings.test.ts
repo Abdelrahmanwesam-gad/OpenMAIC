@@ -59,7 +59,9 @@ const server: FakeServer = {
   save(resource, change, owner = server.owner) {
     const row = server.row(resource, owner);
     row.seq += 1;
-    row.values = { ...row.values, ...change };
+    row.values = Object.fromEntries(
+      Object.entries({ ...row.values, ...change }).filter(([, value]) => value !== null),
+    );
     for (const stream of server.streams) stream.onChange({ type: resource, id: resource }, row.seq);
   },
 };
@@ -121,6 +123,7 @@ async function openTab() {
       if (server.down) throw new TypeError('Failed to fetch');
       return `digest-of-${server.owner}`;
     },
+    knownDeviceOwnerKey: () => `digest-of-${server.owner}`,
   }));
   vi.doMock('@/lib/owner-notifications-client', () => ({
     watchOwnerNotifications: (handlers: Handlers) => {
@@ -302,6 +305,36 @@ describe('a change', () => {
     tab.settings().setTTSSpeed(1);
     await settle();
     expect(server.writes.at(-1)!.body).toEqual({ speechSpeed: 1 });
+  });
+
+  it('that removes the voice reaches the other devices', async () => {
+    const [one, two] = [await openTab(), await openTab()];
+    one.settings().setTTSVoice('nova', 'openai-tts');
+    await settle();
+    expect(two.settings()).toMatchObject({ ttsVoice: 'nova', ttsVoiceProviderId: 'openai-tts' });
+
+    // As deleting the voice in the settings does.
+    one.settings().setTTSVoice('', 'openai-tts');
+    await settle();
+    expect(writesOf('preferences').map(({ body }) => body)).toEqual([
+      { expectedSeq: 0, voice: { providerId: 'openai-tts', voiceId: 'nova' } },
+      { voice: null },
+    ]);
+    expect(stored('preferences').values).toEqual({});
+    expect(two.settings()).toMatchObject({ ttsVoice: 'default', ttsVoiceProviderId: '' });
+
+    // Nobody sends it again, nor does a page that is opened later.
+    one.stop();
+    await openTab();
+    await settle(5_000);
+    expect(server.writes).toHaveLength(2);
+  });
+
+  it('that removes a voice the server never had is not sent', async () => {
+    const tab = await openTab();
+    tab.settings().setTTSVoice('', 'openai-tts');
+    await settle(5_000);
+    expect(server.writes).toEqual([]);
   });
 
   it('is sent again with its key when the answer is lost', async () => {
