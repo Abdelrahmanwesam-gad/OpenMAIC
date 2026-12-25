@@ -89,37 +89,37 @@ function withPages(scenes: readonly Scene[], pages: ReadonlyMap<string, Scene | 
 }
 
 /** One for each saver, so an open question sees what was edited after it was asked. */
-const sources = new WeakMap<CourseSaver, CourseSource & { leave(content: CourseContent): void }>();
+const sources = new WeakMap<CourseSaver, ReturnType<typeof newSource>>();
 
 /**
- * The course on screen while it is open in this saver, else what it held when it
- * was last there: `content`, which a course that was just left (`left`) brings.
+ * The course on screen while it is open in this saver, else `content`: what the
+ * caller holds of it. What a course held when it was `left` stays: a save that
+ * began before that is older.
  */
 export function courseSource(
   saver: CourseSaver,
   content: CourseContent,
   left = false,
 ): CourseSource {
-  let source = sources.get(saver);
-  if (!source) {
-    source = newSource(saver, content);
-    sources.set(saver, source);
-  } else if (left) {
-    source.leave(content);
-  }
+  const source = sources.get(saver) ?? newSource(saver, content);
+  sources.set(saver, source);
+  source.hold(content, left);
   return source;
 }
 
 function newSource(saver: CourseSaver, initial: CourseContent) {
   const { stageId } = saver;
   let content = initial;
+  let hasLeft = false;
   const live = () => {
     const state = useStageStore.getState();
     return state.stage?.id === stageId && courseSaver(stageId) === saver ? state : null;
   };
   return {
-    leave(last: CourseContent) {
-      content = last;
+    hold(next: CourseContent, left: boolean) {
+      if (hasLeft && !left) return;
+      content = next;
+      hasLeft = left;
     },
     read() {
       const state = live();
