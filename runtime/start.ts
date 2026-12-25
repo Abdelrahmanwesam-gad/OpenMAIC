@@ -27,6 +27,7 @@ import {
   listGenerations,
   retryGeneration,
   startGeneration,
+  startMediaGeneration,
   streamGenerationEvents,
 } from '@/runtime/handlers/generations';
 import {
@@ -124,6 +125,7 @@ const handlers: HandlerTable = {
   getCapabilities,
   listGenerations,
   startGeneration,
+  startMediaGeneration,
   confirmGenerationOutline,
   holdGenerationOutline,
   retryGeneration,
