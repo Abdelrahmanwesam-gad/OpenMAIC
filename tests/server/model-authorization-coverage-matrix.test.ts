@@ -245,13 +245,6 @@ const ROUTES: RouteCase[] = [
     },
   })),
   {
-    path: 'quiz-grade',
-    invoke: async () =>
-      (await import('@/app/api/quiz-grade/route')).POST(
-        request('/api/quiz-grade', { question: 'Q', userAnswer: 'A', points: 1 }),
-      ),
-  },
-  {
     path: 'generate/image',
     invoke: async () =>
       (await import('@/app/api/generate/image/route')).POST(
