@@ -53,7 +53,7 @@ const REMOVED_HOOKS = {
   authorizeCreate: 'courses.authorizeCreate',
   onCreate: 'courses.onCreated',
 };
-const COURSE_HOOK_KEYS = ['authorizeCreate', 'onCreated'];
+const COURSE_HOOK_KEYS = ['authorizeCreate', 'onCreated', 'authorizeRead'];
 const BYTE_STORE_KEYS = ['name', 'create', 'signsReadUrls'];
 
 /** One read of every hook, so what is validated is exactly what is stored. */
@@ -62,6 +62,7 @@ interface HooksSnapshot {
   courses: unknown;
   coursesAuthorizeCreate: unknown;
   coursesOnCreated: unknown;
+  coursesAuthorizeRead: unknown;
   beforeAssetAllocate: unknown;
   library: unknown;
   libraryName: unknown;
@@ -80,6 +81,7 @@ function snapshotHooks(hooks: PersistenceHooks): HooksSnapshot | undefined {
     courses,
     coursesAuthorizeCreate: coursesObject.authorizeCreate,
     coursesOnCreated: coursesObject.onCreated,
+    coursesAuthorizeRead: coursesObject.authorizeRead,
     beforeAssetAllocate: hooks.beforeAssetAllocate,
     library,
     libraryName: libraryObject?.name,
@@ -105,7 +107,7 @@ function describeHooksProblem(
   if (unknown !== undefined) return unknownKeyMessage(unknown, HOOK_KEYS, 'hook');
   if (snapshot.courses !== undefined) {
     if (!snapshot.courses || typeof snapshot.courses !== 'object') {
-      return 'expects courses to be { authorizeCreate?, onCreated? }';
+      return 'expects courses to be { authorizeCreate?, onCreated?, authorizeRead? }';
     }
     const unknownCourseHook = unknownKey(snapshot.courses, COURSE_HOOK_KEYS);
     if (unknownCourseHook !== undefined) {
@@ -116,6 +118,9 @@ function describeHooksProblem(
     }
     if (!isOptionalFunction(snapshot.coursesOnCreated)) {
       return 'expects courses.onCreated to be a function';
+    }
+    if (!isOptionalFunction(snapshot.coursesAuthorizeRead)) {
+      return 'expects courses.authorizeRead to be a function';
     }
   }
   if (!isOptionalFunction(snapshot.beforeAssetAllocate)) {
@@ -173,6 +178,10 @@ export function configurePersistenceHooks(hooks: PersistenceHooks): void {
             snapshot.coursesAuthorizeCreate,
           ),
           onCreated: boundMethod<CourseHooks['onCreated']>(courses, snapshot.coursesOnCreated),
+          authorizeRead: boundMethod<CourseHooks['authorizeRead']>(
+            courses,
+            snapshot.coursesAuthorizeRead,
+          ),
         })
       : undefined,
     beforeAssetAllocate: boundMethod(hooks, snapshot.beforeAssetAllocate),
