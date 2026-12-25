@@ -70,6 +70,19 @@ export function createCourseOnce(
   );
 }
 
+/** Apply a command to the owner's course `command.target`, which it may change. */
+export function applyCourseCommandOnce(
+  principal: OwnerPrincipal,
+  command: Parameters<typeof acceptCommandIn>[1] & { target: string },
+  apply: (documents: OwnerScopedDocumentStore, tx: OwnerTransaction) => Promise<unknown>,
+): Promise<AcceptedCommand> {
+  return once(principal, command, async (documents, tx) => {
+    await authorizeCourseWriteIn(tx, command.target);
+    await apply(documents, tx);
+    return courseReceipt(tx, command.target);
+  });
+}
+
 export function renameCourseOnce(
   principal: OwnerPrincipal,
   key: string,
@@ -77,11 +90,9 @@ export function renameCourseOnce(
   name: string,
 ): Promise<AcceptedCommand> {
   const command = { type: 'course', action: 'rename', target: id, key, request: { name } };
-  return once(principal, command, async (documents, tx) => {
-    await authorizeCourseWriteIn(tx, id);
-    await documents.renameStage(id, { name });
-    return courseReceipt(tx, id);
-  });
+  return applyCourseCommandOnce(principal, command, (documents) =>
+    documents.renameStage(id, { name }),
+  );
 }
 
 export function moveCourseOnce(
@@ -105,14 +116,10 @@ export function deleteCourseOnce(
   key: string,
   id: string,
 ): Promise<AcceptedCommand> {
-  return once(
+  return applyCourseCommandOnce(
     principal,
     { type: 'course', action: 'delete', target: id, key },
-    async (documents, tx) => {
-      await authorizeCourseWriteIn(tx, id);
-      await documents.deleteDocument(id);
-      return courseReceipt(tx, id);
-    },
+    (documents) => documents.deleteDocument(id),
   );
 }
 

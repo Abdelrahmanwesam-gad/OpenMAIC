@@ -226,8 +226,8 @@ into an account. Used for another resource, action or content it answers
 is recorded in the transaction that applies the command: in `runtime_commands`,
 which every resource shares, or for generations in `generation_run_commands`.
 
-**Bodies.** At most 1 MiB for a command on a generation and for a message, 64 KiB
-for every other one; the limit applies while the body is read (`413`). A `PUT`
+**Bodies.** At most 32 MiB for an edit of a course, 1 MiB for a command on a
+generation and for a message, 64 KiB for every other one; the limit applies while the body is read (`413`). A `PUT`
 carries raw bytes instead of JSON, at most 8 MiB. Any other body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
 
@@ -344,6 +344,17 @@ missing or deleted course, answer `404 NOT_FOUND` without saying why.
   `remaining` names the pages to ask for next, and a single larger page comes
   alone. Loading more than 64 MiB at once is refused (`413 COURSE_TOO_LARGE`):
   one page of that size, or a course in an older format, which is migrated whole.
+- **`POST /v1/courses/{id}/edit`** changes pages, the outline and the course's own
+  fields together or not at all. Each page written or removed names the `seq` it
+  was made from; a page that moved past it refuses the edit (`409
+  COURSE_CONFLICT`), and nothing is written. Edits of different pages both land,
+  and a page an edit does not name is never removed. Moving a page writes its
+  position only, so it cannot conflict. An accepted edit leaves each page it wrote
+  at `baseSeq + 1`, so a client goes on without reading the course again.
+- **Keys of edits are kept for 24 hours**, unlike those of other commands: an
+  editor saves after every pause in typing. The owner's next edit drops the older
+  ones. A client that sends an edit again after that gets a conflict, never a
+  second application, because the pages have moved past its `baseSeq`.
 - **Ids** have no length limit: an imported or browser-created course may have
   any.
 

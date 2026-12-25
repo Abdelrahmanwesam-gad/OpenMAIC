@@ -15,6 +15,7 @@ import {
   getCourseScenes,
   getCourseSnapshot,
   listCourses,
+  editCourse,
   moveCourse,
   renameCourse,
 } from '@/runtime/handlers/courses';
@@ -135,6 +136,7 @@ const handlers: HandlerTable = {
   getCourseSnapshot,
   getCourseScenes,
   renameCourse,
+  editCourse,
   moveCourse,
   deleteCourse,
   listFolders,

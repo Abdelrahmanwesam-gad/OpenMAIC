@@ -171,6 +171,38 @@ function outlineCompletesGeneration(outline: unknown): boolean {
   );
 }
 
+/**
+ * Whether a course stored at `version` is of an older format, which only a save
+ * of the whole course brings up to date. A newer one is refused.
+ */
+function needsWholeSave(stageId: string, version: string | undefined): boolean {
+  const stamp = { [DSL_VERSION_KEY]: version };
+  if (needsMigration(stamp)) return true;
+  if (dslVersionOf(stamp) === DSL_VERSION) return false;
+  throw new DocumentVersionError(
+    stageId,
+    'future',
+    version,
+    `refusing to change course ${JSON.stringify(stageId)}: it was written at DSL ` +
+      `version ${JSON.stringify(version)}, newer than this server's ${DSL_VERSION}`,
+  );
+}
+
+function patchedFields(current: object, patch: FieldPatch | undefined): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries({ ...current, ...patch }).filter(([, value]) => value !== null),
+  );
+}
+
+/** What a producer recorded beside the plan stays, as in any save of the outline. */
+function patchedOutline(current: unknown, patch: FieldPatch, now: number) {
+  const outline = typeof current === 'object' && current !== null ? current : {};
+  return {
+    ...patchedFields({ outlines: [], createdAt: now, ...outline }, patch),
+    updatedAt: now,
+  };
+}
+
 /** What a scene write may add to its transaction. */
 export interface MutationOptions {
   /**
@@ -237,6 +269,43 @@ export interface StageRename {
   name: string;
   /** Replaces the description; absent leaves it as it is. */
   description?: string;
+}
+
+/** Fields to set; one that is null is dropped, one that is absent stays. */
+export type FieldPatch<T = Record<string, unknown>> = { readonly [K in keyof T]?: T[K] | null };
+
+/** A change of a course that is applied whole (see {@link CourseEditStore}). */
+export interface CourseEdit<TScene extends SceneLike> {
+  /** `baseSeq`: the page's revision the content was made from, 0 when it is not in the course. */
+  readonly scenes: readonly { readonly baseSeq: number; readonly scene: TScene }[];
+  readonly moved: readonly { readonly id: string; readonly order: number }[];
+  readonly removed: readonly { readonly id: string; readonly baseSeq: number }[];
+  readonly stage?: FieldPatch;
+  readonly outline?: FieldPatch;
+}
+
+/** Pages of an edit are not at the revision it was made from. Nothing was written. */
+export class CourseConflictError extends Error {
+  readonly code = 'COURSE_CONFLICT' as const;
+
+  constructor(
+    readonly stageId: string,
+    readonly sceneIds: readonly string[],
+  ) {
+    super('Pages of this edit were changed since it was made');
+    this.name = 'CourseConflictError';
+  }
+}
+
+export interface CourseEditStore<TScene extends SceneLike> {
+  /**
+   * Apply an edit whose content the caller has checked, or throw
+   * {@link CourseConflictError}. Each page it names is written once, which
+   * raises that page's revision by one; a page that is gone is neither moved
+   * nor removed. A page it does not name is written only when another takes its
+   * position, and then goes after the last one.
+   */
+  editDocument(stageId: string, edit: CourseEdit<TScene>): Promise<void>;
 }
 
 /** The stage row alone, without the course's scenes. */
@@ -403,6 +472,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
     DocumentFolderStore,
     CreateOnlyDocumentStore<TScene, TStage>,
     SceneBatchStore<TScene>,
+    CourseEditStore<TScene>,
     StageRowStore<TStage>
 {
   constructor(
@@ -487,17 +557,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         }
         // An older document stays at its version (reads migrate it, and no
         // migration touches these fields); a newer one is refused, as a save is.
-        const version = rows[0].version ?? undefined;
-        const stamp = { [DSL_VERSION_KEY]: version };
-        if (!needsMigration(stamp) && dslVersionOf(stamp) !== DSL_VERSION) {
-          throw new DocumentVersionError(
-            stageId,
-            'future',
-            version,
-            `refusing to rename course ${JSON.stringify(stageId)}: it was written at DSL ` +
-              `version ${JSON.stringify(version)}, newer than this server's ${DSL_VERSION}`,
-          );
-        }
+        needsWholeSave(stageId, rows[0].version ?? undefined);
         const updatedAt = Date.now();
         await queryable.query(
           `UPDATE document_stages
@@ -558,6 +618,122 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
         }
         await after?.(queryable, next !== null);
         return next !== null;
+      }),
+    );
+  }
+
+  async editDocument(stageId: string, edit: CourseEdit<TScene>): Promise<void> {
+    this.assertStorableId(stageId);
+    await this.tagged({ stageId, mode: 'mutate', content: true }, () =>
+      this.runTransaction(async (queryable) => {
+        // The gate holds the course's ownership row, which every other write of
+        // the course takes too: what is read here is what is written to.
+        const { rows } = await queryable.query<{ id: string; scene_order: string; rev: string }>(
+          `SELECT scenes.id, scenes.scene_order::text AS scene_order,
+                  COALESCE(revisions.rev, 0)::text AS rev
+             FROM document_scenes AS scenes
+             LEFT JOIN document_scene_revision AS revisions
+               ON revisions.stage_id = scenes.stage_id AND revisions.scene_id = scenes.id
+            WHERE scenes.stage_id = $1`,
+          [stageId],
+        );
+        const stored = new Map(
+          rows.map((row) => [row.id, { order: Number(row.scene_order), rev: Number(row.rev) }]),
+        );
+        const conflicts = [
+          ...edit.scenes
+            .filter(({ scene, baseSeq }) => (stored.get(scene.id)?.rev ?? 0) !== baseSeq)
+            .map(({ scene }) => scene.id),
+          ...edit.removed
+            .filter(({ id, baseSeq }) => stored.has(id) && stored.get(id)!.rev !== baseSeq)
+            .map(({ id }) => id),
+        ];
+        if (conflicts.length > 0) throw new CourseConflictError(stageId, conflicts);
+
+        const written = edit.scenes.map(({ scene }) => sanitizeSceneContent(scene));
+        const removed = new Set(edit.removed.map(({ id }) => id).filter((id) => stored.has(id)));
+        const orders = new Map(
+          edit.moved.filter(({ id }) => stored.has(id)).map(({ id, order }) => [id, order]),
+        );
+        const taken = new Set([...orders.values(), ...written.map((scene) => scene.order)]);
+        const named = new Set([...orders.keys(), ...removed, ...written.map((scene) => scene.id)]);
+        const others = [...stored]
+          .filter(([id]) => !named.has(id))
+          .sort(([, a], [, b]) => a.order - b.order);
+        let last = Math.max(0, ...taken, ...others.map(([, { order }]) => order));
+        for (const [id, { order }] of others) if (taken.has(order)) orders.set(id, (last += 1));
+
+        const structural =
+          orders.size > 0 || removed.size > 0 || written.some((scene) => !stored.has(scene.id));
+        const now = Date.now();
+        const pinned = this.pinnedToTransaction(queryable);
+        const { rows: stages } = await queryable.query<{ data: unknown }>(
+          'SELECT data FROM document_stages WHERE id = $1',
+          [stageId],
+        );
+        if (!stages[0]) throw new DocumentNotFoundError(stageId, 'the course has no document');
+        const { data } = stages[0];
+        const { [DSL_VERSION_KEY]: version, ...stage } = (
+          typeof data === 'string' ? JSON.parse(data) : data
+        ) as Record<string, unknown>;
+        const older = needsWholeSave(stageId, version as string | undefined);
+        const patched = (current: object) => ({
+          ...patchedFields(current, edit.stage),
+          updatedAt: now,
+        });
+
+        if (older) {
+          // Brought to the current format whole, in one write of each page.
+          const document = (await pinned.loadDocument(stageId))!;
+          const changed = new Map(written.map((scene) => [scene.id, scene]));
+          const kept = document.scenes
+            .filter((scene) => !removed.has(scene.id) && !changed.has(scene.id))
+            .map((scene) => ({ ...scene, order: orders.get(scene.id) ?? scene.order }));
+          await pinned.saveDocument(
+            sanitizedDocument({
+              ...document,
+              stage: patched(document.stage) as unknown as TStage,
+              scenes: [...kept, ...written],
+              ...(edit.outline
+                ? { outline: patchedOutline(document.outline, edit.outline, now) }
+                : {}),
+            }),
+          );
+        } else {
+          for (const id of removed) await pinned.deleteScene(stageId, id);
+          for (const [id, order] of orders) {
+            await queryable.query(
+              `UPDATE document_scenes
+                  SET scene_order = $3::float8,
+                      data = jsonb_set(data, '{order}', to_jsonb($3::float8))
+                WHERE stage_id = $1 AND id = $2`,
+              [stageId, id, order],
+            );
+          }
+          for (const scene of written) await pinned.putScene(stageId, scene);
+          if (structural || edit.stage || edit.outline) {
+            await pinned.putStage(
+              stageId,
+              sanitizeSceneContent(patched(stage)) as unknown as TStage,
+            );
+          }
+          if (edit.outline) {
+            const { rows: outlines } = await queryable.query<{ data: unknown }>(
+              'SELECT data FROM document_outlines WHERE stage_id = $1',
+              [stageId],
+            );
+            const raw = outlines[0]?.data;
+            const outline = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            await queryable.query(
+              `INSERT INTO document_outlines (stage_id, data) VALUES ($1, $2::jsonb)
+               ON CONFLICT (stage_id) DO UPDATE SET data = EXCLUDED.data`,
+              [stageId, JSON.stringify(patchedOutline(outline, edit.outline, now))],
+            );
+          }
+        }
+        if (outlineCompletesGeneration(edit.outline)) {
+          await markStageGenerationComplete(queryable, stageId);
+        }
       }),
     );
   }
@@ -865,6 +1041,7 @@ export function createOwnerBoundDocumentStore<
   DocumentFolderStore &
   CreateOnlyDocumentStore<TScene, TStage> &
   SceneBatchStore<TScene> &
+  CourseEditStore<TScene> &
   StageRowStore<TStage> {
   const operations = new OperationScope();
   if (options.principal && options.principal.ownerId !== options.ownerId) {

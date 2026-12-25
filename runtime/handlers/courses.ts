@@ -9,11 +9,13 @@ import type { Queryable } from '@openmaic/storage/document/pg';
 import { DEFAULT_COURSE_PAGE } from '@/runtime/contract';
 import { json, refuse, type OperationHandler } from '@/runtime/server/handler';
 import {
+  CourseConflictError,
   CourseReadTooLargeError,
   isStorableText,
 } from '@/lib/persistence/owner-bound-document-store';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
 import { listReadableCourses, type CourseListPosition } from '@/lib/server/courses/access';
+import { editCourseOnce, InvalidCourseEditError } from '@/lib/server/courses/edit';
 import {
   createCourseOnce,
   deleteCourseOnce,
@@ -139,6 +141,25 @@ export const renameCourse: OperationHandler<'renameCourse'> = async ({
     )
   );
 };
+
+export const editCourse: OperationHandler<'editCourse'> = ({
+  caller,
+  idempotencyKey,
+  params,
+  body,
+}) =>
+  ownerCommand(
+    'course',
+    idempotencyKey,
+    () => editCourseOnce(caller.principal, idempotencyKey, params.id!, body),
+    (error) => {
+      if (error instanceof InvalidCourseEditError) return invalid(error.message);
+      if (error instanceof CourseConflictError) {
+        return refuse(409, 'COURSE_CONFLICT', error.message);
+      }
+      return undefined;
+    },
+  );
 
 export const moveCourse: OperationHandler<'moveCourse'> = ({
   caller,

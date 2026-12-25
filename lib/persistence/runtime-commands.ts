@@ -9,6 +9,9 @@
  * claimed into the reader, so a key still answers after a claim, and no claim
  * can collide with a key of the account.
  *
+ * Rows stay, except those of a command so frequent that they would pile up
+ * ({@link forgetOldCommandsIn}).
+ *
  * Generation commands keep their own table (`generation_run_commands`).
  */
 import { createHash } from 'node:crypto';
@@ -157,4 +160,31 @@ export async function acceptCommandIn(
     [ownerId, type, key, id, seq],
   );
   return { id, seq, duplicate: false };
+}
+
+/** The most rows one command clears away, so that no command waits long for it. */
+const FORGOTTEN_AT_ONCE = 200;
+
+/**
+ * Drop the owner's keys of a frequent command that are older than `keepMs`, a
+ * few at a time, in the transaction of the next such command. There is no
+ * timer: an owner who stops leaves at most what `keepMs` holds. Rows another
+ * transaction has locked are left to it, so two commands never wait here.
+ *
+ * Only for a command that can be recognized as applied without its key.
+ */
+export async function forgetOldCommandsIn(
+  { db, actor }: Pick<OwnerTransaction, 'db' | 'actor'>,
+  { type, action, keepMs }: { type: string; action: string; keepMs: number },
+): Promise<void> {
+  await db.query(
+    `DELETE FROM runtime_commands
+      WHERE owner_id = $1 AND resource_type = $2 AND idempotency_key IN (
+        SELECT idempotency_key FROM runtime_commands
+         WHERE owner_id = $1 AND resource_type = $2 AND action = $3
+           AND created_at < now() - $4 * interval '1 millisecond'
+         LIMIT ${FORGOTTEN_AT_ONCE}
+           FOR UPDATE SKIP LOCKED)`,
+    [actor.ownerId, type, action, keepMs],
+  );
 }

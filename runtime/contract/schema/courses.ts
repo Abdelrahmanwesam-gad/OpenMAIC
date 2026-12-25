@@ -145,6 +145,56 @@ export const CourseIssues = Type.Object({
 });
 export type CourseIssues = Static<typeof CourseIssues>;
 
+const EditedPageId = Type.String({ minLength: 1 });
+
+export const EditCourseBody = Type.Object(
+  {
+    scenes: Type.Optional(
+      Type.Array(
+        Type.Object({
+          id: EditedPageId,
+          baseSeq: Type.Integer({
+            minimum: 0,
+            description:
+              'The `seq` of the page this content was made from; 0 for a page the course does not have, one that was removed included.',
+          }),
+          content: Type.Record(Type.String(), Type.Unknown(), {
+            description: 'The whole page, as `CourseScene.content`. It replaces the stored one.',
+          }),
+        }),
+        { description: 'Pages to write. Each has its `order` in its content.' },
+      ),
+    ),
+    moved: Type.Optional(
+      Type.Array(Type.Object({ id: EditedPageId, order: Type.Number() }), {
+        description:
+          'Pages that get another position and keep the content they have, whoever wrote it last. One the course no longer has is left out.',
+      }),
+    ),
+    removed: Type.Optional(
+      Type.Array(Type.Object({ id: EditedPageId, baseSeq: Type.Integer({ minimum: 0 }) }), {
+        description: 'Pages to remove. One the course no longer has counts as removed.',
+      }),
+    ),
+    stage: Type.Optional(
+      Type.Record(Type.String(), Type.Unknown(), {
+        description:
+          'Fields of the course itself to set, or to drop with null; the others stay as they are. Not `id`, `name` (rename the course instead), `createdAt` and `updatedAt`.',
+      }),
+    ),
+    outline: Type.Optional(
+      Type.Record(Type.String(), Type.Unknown(), {
+        description: 'Fields of the outline to set, or to drop with null; the others stay.',
+      }),
+    ),
+  },
+  {
+    description:
+      'A page is named once in all three lists. A page not named keeps its content and its position, unless a page written or moved here takes that position: it then goes after the last page.',
+  },
+);
+export type EditCourseBody = Static<typeof EditCourseBody>;
+
 export const DEFAULT_COURSE_PAGE = 100;
 
 export const ListCoursesQuery = Type.Object({

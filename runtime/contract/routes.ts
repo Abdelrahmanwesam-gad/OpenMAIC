@@ -92,6 +92,7 @@ import {
   CourseSnapshot,
   CreateCourseBody,
   ListCoursesQuery,
+  EditCourseBody,
   MoveCourseBody,
   RenameCourseBody,
 } from './schema/courses';
@@ -185,6 +186,7 @@ export const namedSchemas = {
   CourseScenes,
   CreateCourseBody,
   RenameCourseBody,
+  EditCourseBody,
   MoveCourseBody,
   CopyCourseBody,
   CourseIssues,
@@ -295,6 +297,8 @@ const NotificationsQuery = Type.Object({
 
 const START_BODY_BYTES = 64 * 1024;
 const SMALL_BODY_BYTES = 64 * 1024;
+/** A page can hold its images and a whole web page: as much as a save of a course may be. */
+const COURSE_EDIT_BYTES = 32 * 1024 * 1024;
 /** An edited outline, or a message of 100,000 characters, travels in a command. */
 const COMMAND_BODY_BYTES = 1024 * 1024;
 
@@ -583,6 +587,20 @@ export const operations = {
     params: CourseParams,
     body: RenameCourseBody,
     maxBodyBytes: SMALL_BODY_BYTES,
+    command: true,
+    response: receipt('Accepted'),
+    errors: [400, 403, 404, 409, 413, 503],
+  },
+  editCourse: {
+    method: 'POST',
+    path: '/v1/courses/{id}/edit',
+    tag: 'courses',
+    summary: 'Change the pages, the outline or the settings of a course at once',
+    description:
+      'Applied as a whole or not at all. 409 COURSE_CONFLICT when a page to write or to remove is not at its `baseSeq` any more: read the snapshot and those pages, decide what to keep, and send the edit again with a new key. Edits of different pages do not conflict. Each page named here is written once, so an accepted edit leaves a page at `baseSeq + 1`; a page that existed before under the same id may get a higher `seq`. An edit that changes nothing of the course answers its present `seq`. 409 COURSE_GENERATING while a generation still writes the course; 409 COURSE_VERSION_UNSUPPORTED for one a newer release wrote.',
+    params: CourseParams,
+    body: EditCourseBody,
+    maxBodyBytes: COURSE_EDIT_BYTES,
     command: true,
     response: receipt('Accepted'),
     errors: [400, 403, 404, 409, 413, 503],

@@ -28,6 +28,7 @@ export const ERROR_CODES = {
   CONFLICT: 'generic',
 
   // Courses and folders.
+  COURSE_CONFLICT: 'generic',
   COURSE_GENERATING: 'generic',
   COURSE_NOT_FOUND: 'generic',
   COURSE_TOO_LARGE: 'generic',
