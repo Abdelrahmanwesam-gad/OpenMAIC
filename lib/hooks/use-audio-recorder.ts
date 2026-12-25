@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { ASRProviderId } from '@/lib/audio/types';
+import { speechErrorCode, transcribeRecording } from '@/lib/speech-client';
 import { normalizeASRUploadAudio } from '@/lib/audio/wav-utils';
 import { loadModelCapabilities } from '@/lib/model-settings/capabilities';
 import { createLogger } from '@/lib/logger';
@@ -8,21 +9,11 @@ import { errorText } from '@/lib/i18n/error-text';
 
 const log = createLogger('AudioRecorder');
 
-/** A transcription the server refused; its message is for the console. */
-class TranscriptionError extends Error {
-  constructor(
-    message: string,
-    readonly code: string | undefined,
-  ) {
-    super(message);
-  }
-}
-
 /** The sentence of a failed transcription. The codes speak of the model service, so few apply. */
 function transcriptionFailureText(t: (key: string) => string, error: unknown): string {
-  if (!(error instanceof TranscriptionError)) return t('voice.error.failed');
-  if (error.code === 'ASR_INPUT_TOO_LARGE') return t('voice.error.tooLarge');
-  return errorText(t, error.code, 'voice.error.failed');
+  const code = speechErrorCode(error);
+  if (code === 'ASR_INPUT_TOO_LARGE') return t('voice.error.tooLarge');
+  return errorText(t, code, 'voice.error.failed');
 }
 
 /** What the browser's own recognition says by the error it reports. */
@@ -33,22 +24,6 @@ const RECOGNITION_ERRORS: Readonly<Record<string, string>> = {
   'service-not-allowed': 'voice.error.microphoneDenied',
   network: 'voice.error.network',
 };
-
-/**
- * Form fields `/api/transcription` reads. Caller-supplied transcription fields
- * with these names are dropped, so they cannot replace the audio or language
- * or choose a provider.
- */
-export const TRANSCRIPTION_REQUEST_FIELDS: ReadonlySet<string> = new Set([
-  'audio',
-  'language',
-  'providerId',
-  'modelId',
-  'apiKey',
-  'baseUrl',
-  'previewProvider',
-  'previewModel',
-]);
 
 /**
  * The provider the workspace's asr slot resolves to (its registry id), and the
@@ -82,16 +57,14 @@ export interface UseAudioRecorderOptions {
   /** When true and using browser-native ASR, recognition stays active until explicitly stopped. */
   continuous?: boolean;
   /**
-   * Extra fields for the server transcription request, for example to relate
-   * it to the caller's context. The latest value is read when a recording is
-   * uploaded. Names the transcription route reads are ignored. Browser-native
-   * recognition sends no request, so it does not use them.
+   * Fields a host relates a transcription to its own context with. Not sent:
+   * the Runtime contract has no place for them.
    */
   transcriptionFields?: Readonly<Record<string, string>>;
 }
 
 export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
-  const { onTranscription, onError, continuous = false, transcriptionFields } = options;
+  const { onTranscription, onError, continuous = false } = options;
   const { locale, t } = useI18n();
   const localeRef = useRef(locale);
   const tRef = useRef(t);
@@ -99,10 +72,6 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
     localeRef.current = locale;
     tRef.current = t;
   }, [locale, t]);
-  const transcriptionFieldsRef = useRef(transcriptionFields);
-  useEffect(() => {
-    transcriptionFieldsRef.current = transcriptionFields;
-  }, [transcriptionFields]);
 
   const [isStarting, setIsStarting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -187,52 +156,21 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
       setIsProcessing(true);
 
       try {
-        const formData = new FormData();
-
         // The asr slot names the provider and model on the server; the
         // upload format and the language follow the provider it resolves to.
         // onstop 持有开始录音时的回调；转录时读取最新语言，避免录音期间切换界面后仍用旧值。
         const setup = typeof window !== 'undefined' ? await asrSetup(localeRef.current) : null;
-        if (setup) {
-          const uploadAudio = await normalizeASRUploadAudio(
-            setup.providerId,
-            audioBlob,
-            setup.modelId,
-          );
-          formData.append('audio', uploadAudio.blob, uploadAudio.fileName);
-          formData.append('language', setup.language);
-        } else {
-          formData.append('audio', audioBlob, 'recording.webm');
-        }
-        for (const [name, value] of Object.entries(transcriptionFieldsRef.current ?? {})) {
-          if (TRANSCRIPTION_REQUEST_FIELDS.has(name)) {
-            log.warn(`Ignoring reserved transcription field: ${name}`);
-            continue;
-          }
-          formData.append(name, value);
-        }
+        const { blob, fileName } = setup
+          ? await normalizeASRUploadAudio(setup.providerId, audioBlob, setup.modelId)
+          : { blob: audioBlob, fileName: 'recording.webm' };
 
         if (!isCurrentSession(session)) return;
-        const response = await fetch('/api/transcription', {
-          method: 'POST',
-          body: formData,
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          const refusal = await response.json().catch(() => null);
-          throw new TranscriptionError(
-            `Transcription failed (${response.status}): ${refusal?.error ?? ''}`,
-            typeof refusal?.errorCode === 'string' ? refusal.errorCode : undefined,
-          );
-        }
-
-        const result = await response.json();
-        if (isCurrentSession(session)) {
-          if (typeof result.callId === 'string' && result.callId)
-            onTranscription?.(result.text, { callId: result.callId });
-          else onTranscription?.(result.text);
-        }
+        const text = await transcribeRecording(
+          blob,
+          { fileName, language: setup?.language },
+          controller.signal,
+        );
+        if (isCurrentSession(session)) onTranscription?.(text);
       } catch (error) {
         if (!isCurrentSession(session) || controller.signal.aborted) return;
         log.error('Transcription error:', error);

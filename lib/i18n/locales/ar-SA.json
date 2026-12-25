@@ -1666,6 +1666,7 @@
     "accountVoiceDeleteRemote": "حذف من {{provider}}",
     "accountVoiceDeleteConfirm": "هل تريد حذف «{{name}}» نهائيًا من حسابك في {{provider}}؟ لن تتمكن الفصول والتطبيقات الأخرى من استخدام هذا الصوت بعد حذفه.",
     "accountVoiceDeleteFailed": "لم تؤكد {{provider}} حذف الصوت.",
+    "accountVoiceListFailed": "تعذّر تحميل أصوات {{provider}}.",
     "elevenLabsVoiceVerification": "تم إنشاء الصوت «{{name}}». يجب على صاحب حساب ElevenLabs التحقق منه قبل استخدامه.",
     "elevenLabsVoiceCatalogueHint": "تستخدم هذه الخدمة قائمة أصوات محددة في الإعدادات. لمعاينة الصوت المستنسخ الجديد أو اختياره، اطلب من المسؤول إضافة معرّفه إلى قائمة voices في إعدادات المزوّد.",
     "elevenLabsVerifiedVoiceCatalogue": "بعد التحقق، اطلب من المسؤول إضافة هذا المعرّف إلى قائمة voices في إعدادات المزوّد.",

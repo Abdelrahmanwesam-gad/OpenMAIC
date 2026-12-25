@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { NextRequest } from 'next/server';
 import type { ModelConfigFile } from '@/lib/server/model-config/openmaic-yml';
 
+import { RECORDING, speechCall } from '../helpers/speech-call';
 import { startTestRuntime } from '../helpers/web-runtime';
 
 const mocks = vi.hoisted(() => ({
@@ -170,6 +171,7 @@ const refusal = {
   errorCode: 'PROVIDER_DISABLED',
   error: 'This model is not authorized for server-managed credentials',
 };
+const contractRefusal = { error: { code: refusal.errorCode, message: refusal.error } };
 const SLOT_PROVIDERS = {
   llm: 'openai',
   agent: 'openai',
@@ -212,6 +214,27 @@ interface RouteCase {
   /** The refusal in the Runtime contract's error shape. */
   contract?: boolean;
 }
+/** The speech operations of the Runtime contract, which the web server forwards. */
+const SPEECH: RouteCase[] = [
+  {
+    path: 'speech',
+    contract: true,
+    invoke: () => speechCall('synthesizeSpeech', { body: { text: 'Hello', voice: 'alloy' } }),
+  },
+  {
+    path: 'voices',
+    contract: true,
+    invoke: () =>
+      speechCall('registerVoice', {
+        body: { provider: 'openai-tts', voiceId: 'voice', referenceAudio: 'AQ==' },
+      }),
+  },
+  {
+    path: 'transcriptions',
+    contract: true,
+    invoke: () => speechCall('transcribe', { body: RECORDING }),
+  },
+];
 const ROUTES: RouteCase[] = [
   {
     path: 'chat/pi',
@@ -278,38 +301,6 @@ const ROUTES: RouteCase[] = [
       (await import('@/app/api/verify-video-provider/route')).POST(
         request('/api/verify-video-provider', { provider: 'seedance', model: m }),
       ),
-  },
-  {
-    path: 'generate/tts',
-    invoke: async () =>
-      (await import('@/app/api/generate/tts/route')).POST(
-        request('/api/generate/tts', {
-          text: 'Hello',
-          audioId: 'a',
-          ttsVoice: 'alloy',
-        }),
-      ),
-  },
-  {
-    path: 'generate/voice',
-    invoke: async () =>
-      (await import('@/app/api/generate/voice/route')).POST(
-        request('/api/generate/voice', {
-          expectedProviderId: 'openai-tts',
-          voiceId: 'voice',
-          referenceAudioBase64: 'AQ==',
-        }),
-      ),
-  },
-  {
-    path: 'transcription',
-    invoke: async () => {
-      const form = new FormData();
-      form.set('audio', new File([new Uint8Array([1])], 'a.wav'));
-      return (await import('@/app/api/transcription/route')).POST(
-        new NextRequest('http://localhost/api/transcription', { method: 'POST', body: form }),
-      );
-    },
   },
   {
     path: 'generation-runs',
@@ -407,16 +398,14 @@ beforeAll(async () => {
 afterAll(() => kernel.close());
 
 describe('server model authorization coverage matrix', () => {
-  it.each(ROUTES)(
+  it.each([...ROUTES, ...SPEECH])(
     '$path refuses unknown and unlisted models before provider access, then allows a listed model',
     async ({ invoke, admission, contract }) => {
       for (const model of ['unlisted', 'unknown-model']) {
         mocks.model = model;
         const response = await invoke(model);
         expect(response.status).toBe(403);
-        expect(await response.json()).toEqual(
-          contract ? { error: { code: refusal.errorCode, message: refusal.error } } : refusal,
-        );
+        expect(await response.json()).toEqual(contract ? contractRefusal : refusal);
         expect(mocks.upstream).not.toHaveBeenCalled();
         expect(mocks.admitted).not.toHaveBeenCalled();
       }
@@ -495,48 +484,38 @@ describe('server model authorization coverage matrix', () => {
       ).toMatchObject({ providerSource: 'workspace', modelId: 'arbitrary', apiKey: 'own-key' });
     },
   );
-  it.each([
-    'verify-image-provider',
-    'verify-video-provider',
-    'generate/tts',
-    'transcription',
-  ] as const)('%s saved-provider preview uses the same authorization', async (path) => {
-    const invoke = async (model: string) => {
-      if (path === 'verify-image-provider')
-        return (await import('@/app/api/verify-image-provider/route')).POST(
-          request('/api/' + path, { provider: 'seedream', model }),
+  it.each(['verify-image-provider', 'verify-video-provider', 'speech', 'transcriptions'] as const)(
+    '%s saved-provider preview uses the same authorization',
+    async (path) => {
+      const invoke = async (model: string) => {
+        if (path === 'verify-image-provider')
+          return (await import('@/app/api/verify-image-provider/route')).POST(
+            request('/api/' + path, { provider: 'seedream', model }),
+          );
+        if (path === 'verify-video-provider')
+          return (await import('@/app/api/verify-video-provider/route')).POST(
+            request('/api/' + path, { provider: 'seedance', model }),
+          );
+        return path === 'speech'
+          ? speechCall('synthesizeSpeech', {
+              body: { text: 'Hi', voice: 'alloy', preview: { provider: 'openai-tts', model } },
+            })
+          : speechCall('transcribe', {
+              body: { ...RECORDING, preview: { provider: 'openai-whisper', model } },
+            });
+      };
+      for (const model of ['unlisted', 'unknown-model']) {
+        const response = await invoke(model);
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual(
+          path.startsWith('verify') ? refusal : contractRefusal,
         );
-      if (path === 'verify-video-provider')
-        return (await import('@/app/api/verify-video-provider/route')).POST(
-          request('/api/' + path, { provider: 'seedance', model }),
-        );
-      if (path === 'generate/tts')
-        return (await import('@/app/api/generate/tts/route')).POST(
-          request('/api/' + path, {
-            previewProvider: 'openai-tts',
-            previewModel: model,
-            text: 'Hi',
-            audioId: 'a',
-            ttsVoice: 'alloy',
-          }),
-        );
-      const form = new FormData();
-      form.set('audio', new File([new Uint8Array([1])], 'a.wav'));
-      form.set('previewProvider', 'openai-whisper');
-      form.set('previewModel', model);
-      return (await import('@/app/api/transcription/route')).POST(
-        new NextRequest('http://localhost/api/transcription', { method: 'POST', body: form }),
-      );
-    };
-    for (const model of ['unlisted', 'unknown-model']) {
-      const response = await invoke(model);
-      expect(response.status).toBe(403);
-      expect(await response.json()).toEqual(refusal);
-      expect(mocks.upstream).not.toHaveBeenCalled();
-    }
-    expect((await invoke('allowed')).status).toBe(200);
-    expect(mocks.upstream).toHaveBeenCalled();
-  });
+        expect(mocks.upstream).not.toHaveBeenCalled();
+      }
+      expect((await invoke('allowed')).status).toBe(200);
+      expect(mocks.upstream).toHaveBeenCalled();
+    },
+  );
   it.each(['llm', 'image', 'video', 'tts', 'asr', 'webSearch'] as const)(
     'workspace settings %s returns the stable 403 response',
     async (slot) => {

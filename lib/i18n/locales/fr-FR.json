@@ -1666,6 +1666,7 @@
     "accountVoiceDeleteRemote": "Supprimer de {{provider}}",
     "accountVoiceDeleteConfirm": "Supprimer définitivement « {{name}} » de votre compte {{provider}} ? Les cours et les autres applications ne pourront plus utiliser cette voix.",
     "accountVoiceDeleteFailed": "{{provider}} n’a pas confirmé la suppression de la voix.",
+    "accountVoiceListFailed": "Impossible de charger les voix de {{provider}}.",
     "elevenLabsVoiceVerification": "La voix « {{name}} » a été créée. Le titulaire du compte ElevenLabs doit la vérifier avant qu’elle puisse être utilisée.",
     "elevenLabsVoiceCatalogueHint": "Ce service utilise une liste de voix configurée. Pour écouter ou sélectionner une nouvelle voix clonée, demandez à votre administrateur d’ajouter son identifiant à la liste voices du fournisseur.",
     "elevenLabsVerifiedVoiceCatalogue": "Après vérification, demandez à votre administrateur d’ajouter cet identifiant à la liste voices du fournisseur.",

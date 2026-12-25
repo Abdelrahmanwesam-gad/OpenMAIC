@@ -164,6 +164,13 @@ import {
 } from '@/lib/server/audio-provider-fetch';
 
 /**
+ * A request to the speech service that ends with the call it belongs to: when
+ * the caller of a transcription goes away, or an extraction is out of time.
+ */
+const asrFetch: typeof audioProviderFetch = (url, init, policy) =>
+  audioProviderFetch(url, { ...init, signal: asrFetchSignal.getStore() }, policy);
+
+/**
  * Result of ASR transcription
  */
 
@@ -274,7 +281,7 @@ async function transcribeWavOpenAICompatibleASR(
     formData.set('language', config.language);
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     `${baseUrl}/audio/transcriptions`,
     {
       method: 'POST',
@@ -401,7 +408,7 @@ async function transcribeCustomOpenAICompatibleASR(
     formData.set('language', config.language);
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     `${baseUrl}/audio/transcriptions`,
     {
       method: 'POST',
@@ -473,6 +480,7 @@ async function transcribeOpenAIWhisper(
     const result = await transcribe({
       model: openai.transcription(modelId),
       audio: audioData,
+      abortSignal: asrFetchSignal.getStore(),
       providerOptions: {
         openai: {
           language: config.language === 'auto' ? undefined : config.language,
@@ -538,7 +546,7 @@ async function transcribeQwenASR(
     };
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     `${baseUrl}/services/aigc/multimodal-generation/generation`,
     {
       method: 'POST',
@@ -666,7 +674,7 @@ async function transcribeAzureASR(
     formData.append('definition', JSON.stringify({ locales: [locale] }));
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     url.toString(),
     {
       method: 'POST',
@@ -743,7 +751,7 @@ async function transcribeXiaomiASR(
     );
   }
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     `${baseUrl}/chat/completions`,
     {
       method: 'POST',
@@ -768,10 +776,6 @@ async function transcribeXiaomiASR(
           ? { asr_options: { language: config.language } }
           : {}),
       }),
-      // Extraction wraps the call in an abort scope (timeout/cancel); the
-      // pinned transport bypasses the globalThis.fetch patch, so the context
-      // signal is passed explicitly here.
-      ...(asrFetchSignal.getStore() ? { signal: asrFetchSignal.getStore() } : {}),
     },
     audioEndpointPolicy(config),
   );
@@ -883,16 +887,12 @@ async function transcribeDeepSeekASR(
     format === 'wav' ? 'audio.wav' : 'audio.ogg',
   );
 
-  const response = await audioProviderFetch(
+  const response = await asrFetch(
     endpoint,
     {
       method: 'POST',
       headers: getOptionalBearerAuthHeaders(config.apiKey),
       body: formData,
-      // Extraction wraps the call in an abort scope (timeout/cancel); the
-      // pinned transport bypasses the globalThis.fetch patch, so the context
-      // signal is passed explicitly here.
-      ...(asrFetchSignal.getStore() ? { signal: asrFetchSignal.getStore() } : {}),
     },
     audioEndpointPolicy(config),
   );

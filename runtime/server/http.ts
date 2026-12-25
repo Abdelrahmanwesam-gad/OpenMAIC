@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 
 import {
+  AUDIO_BODY_BYTES,
   operations,
   PRINCIPAL_HEADER,
   type ErrorBody,
@@ -15,6 +16,7 @@ import type { RuntimeCredentials } from '@/runtime/extensions';
 import { createLogger } from '@/lib/logger';
 
 import { authenticate, type Authenticator } from './auth';
+import { BodyBudget } from './body-budget';
 import { readBearer } from './credentials';
 import type { ErrorResult, HandlerTable, OperationHandler, RuntimeRequestContext } from './handler';
 import { readBody, readCursor, readIdempotencyKey, readQuery } from './request';
@@ -22,6 +24,12 @@ import { matchRoute } from './router';
 import { sendSse } from './sse';
 
 const log = createLogger('Runtime');
+
+/**
+ * The recordings this process holds at once, from before a body is read until
+ * its handler is done: four of the largest, and hundreds of the usual ones.
+ */
+const RECORDING_BUDGET_BYTES = 4 * AUDIO_BODY_BYTES;
 
 function headersOf(req: IncomingMessage): Record<string, string | undefined> {
   const headers: Record<string, string | undefined> = {};
@@ -86,6 +94,7 @@ export function createRuntimeRequestListener(
   { authenticator, handlers }: RuntimeHttpOptions,
   streams = new Set<AbortController>(),
 ) {
+  const recordings = new BodyBudget(RECORDING_BUDGET_BYTES);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const abort = new AbortController();
     const { signal } = abort;
@@ -93,6 +102,7 @@ export function createRuntimeRequestListener(
       streams.delete(abort);
       abort.abort();
     });
+    let release: (() => void) | undefined;
     try {
       const headers = headersOf(req);
       const credentials: RuntimeCredentials = {
@@ -133,6 +143,11 @@ export function createRuntimeRequestListener(
       if ('refusal' in cursor) return sendRefusal(res, cursor.refusal);
       const query = readQuery(url.searchParams, operation);
       if ('refusal' in query) return sendRefusal(res, query.refusal);
+      if ((operation.maxBodyBytes ?? 0) >= AUDIO_BODY_BYTES) {
+        // A body over the limit is refused unread.
+        const length = Number(headers['content-length'] ?? AUDIO_BODY_BYTES);
+        if (length <= AUDIO_BODY_BYTES) release = await recordings.hold(length, signal);
+      }
       const body = await readBody(req, operation);
       if ('refusal' in body) return sendRefusal(res, body.refusal);
       const result = await handler({
@@ -162,6 +177,8 @@ export function createRuntimeRequestListener(
       } else {
         sendError(res, 500, 'INTERNAL_ERROR', 'Internal error');
       }
+    } finally {
+      release?.();
     }
   };
 }

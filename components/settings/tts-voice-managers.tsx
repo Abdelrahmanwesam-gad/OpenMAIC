@@ -29,6 +29,10 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { createLogger } from '@/lib/logger';
+import { errorText } from '@/lib/i18n/error-text';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
+import { speechErrorCode } from '@/lib/speech-client';
 import { useTTSPreview } from '@/lib/audio/use-tts-preview';
 import {
   getVoxCPMProviderOptions,
@@ -46,6 +50,8 @@ import {
   voxCPMBackendSupportsReferenceAudio,
 } from '@/lib/audio/voxcpm';
 import { VoicePreviewButton } from './voice-preview-button';
+
+const log = createLogger('QwenVoiceClone');
 
 export function VoxCPMVoiceManager() {
   const { t, locale } = useI18n();
@@ -651,7 +657,12 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
       setReferenceFile(null);
       toast.success(t('settings.qwenCloneSaved'));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('settings.qwenCloneSaveFailed'));
+      log.error('Saving a cloned voice failed:', error);
+      toast.error(
+        error instanceof Error && !(error instanceof RuntimeApiError)
+          ? error.message
+          : errorText(t, speechErrorCode(error), 'settings.qwenCloneSaveFailed'),
+      );
     } finally {
       setSaving(false);
     }
@@ -706,9 +717,9 @@ export function QwenVoiceCloneManager({ cloneTarget }: { cloneTarget?: string })
   };
 
   const handleDelete = async (voiceId: string) => {
-    const vendorDeleted = await deleteVoice(voiceId);
+    await deleteVoice(voiceId);
     setRecloneVerdict(voiceId, undefined);
-    if (!vendorDeleted) toast.warning(t('settings.qwenCloneDeleteWarning'));
+    toast.warning(t('settings.qwenCloneDeleteWarning'));
     if (ttsVoiceProviderId === 'qwen-tts' && ttsVoice === voiceId) {
       setTTSVoice(DEFAULT_TTS_VOICES['qwen-tts'], 'qwen-tts');
     }

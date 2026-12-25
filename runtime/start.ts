@@ -61,6 +61,13 @@ import {
   sendSessionMessage,
   streamSessionEvents,
 } from '@/runtime/handlers/sessions';
+import {
+  deleteVoice,
+  listVoices,
+  registerVoice,
+  synthesizeSpeech,
+  transcribe,
+} from '@/runtime/handlers/speech';
 import type { Authenticator } from '@/runtime/server/auth';
 import {
   connectUrl,
@@ -166,6 +173,11 @@ const handlers: HandlerTable = {
   renameMaterialFolder,
   deleteMaterialFolder,
   streamNotifications,
+  synthesizeSpeech,
+  transcribe,
+  listVoices,
+  registerVoice,
+  deleteVoice,
 };
 
 /**

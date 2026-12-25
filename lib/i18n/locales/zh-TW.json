@@ -1666,6 +1666,7 @@
     "accountVoiceDeleteRemote": "從 {{provider}} 刪除",
     "accountVoiceDeleteConfirm": "確定要從你的 {{provider}} 帳戶永久刪除「{{name}}」嗎？使用這個音色的課程和其他應用程式將無法再使用它。",
     "accountVoiceDeleteFailed": "{{provider}} 尚未確認音色已刪除。",
+    "accountVoiceListFailed": "無法載入 {{provider}} 的音色。",
     "elevenLabsVoiceVerification": "音色「{{name}}」已建立，須由 ElevenLabs 帳戶擁有者完成驗證後才能使用。",
     "elevenLabsVoiceCatalogueHint": "此服務使用已設定的音色清單。如要試聽或選取新複製的音色，請讓設定管理員將其 ID 加入服務的 voices 設定。",
     "elevenLabsVerifiedVoiceCatalogue": "完成驗證後，請讓設定管理員將此 ID 加入服務的 voices 設定。",

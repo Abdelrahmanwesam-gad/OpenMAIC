@@ -1666,6 +1666,7 @@
     "accountVoiceDeleteRemote": "{{provider}} から削除",
     "accountVoiceDeleteConfirm": "{{provider}} アカウントから「{{name}}」を完全に削除しますか？ この音声を使用している授業や他のアプリでも利用できなくなります。",
     "accountVoiceDeleteFailed": "{{provider}} で音声の削除を確認できませんでした。",
+    "accountVoiceListFailed": "{{provider}} の音声を読み込めませんでした。",
     "elevenLabsVoiceVerification": "「{{name}}」を作成しました。使用するには、ElevenLabs アカウントの所有者が音声認証を完了する必要があります。",
     "elevenLabsVoiceCatalogueHint": "このサービスでは設定済みの音声リストを使用します。新しいクローン音声を試聴または選択するには、音声 ID をプロバイダー設定の voices に追加するよう管理者に依頼してください。",
     "elevenLabsVerifiedVoiceCatalogue": "認証が完了したら、この ID をプロバイダー設定の voices に追加するよう管理者に依頼してください。",

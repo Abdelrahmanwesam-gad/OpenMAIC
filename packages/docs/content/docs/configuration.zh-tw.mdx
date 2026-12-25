@@ -279,15 +279,12 @@ OPENMAIC_CONFIG=/etc/openmaic/openmaic.yml   # 選填：openmaic.yml 的其他�
 
 ### API 呼叫端與已棄用的請求欄位
 
-從 1.7.0 起，下列連線欄位一律回傳附遷移說明的 HTTP 400，不受 `allowUserKeys` 影響。一般呼叫使用插槽，測試已儲存的供應商使用 `provider`，預覽使用 `previewProvider` / `previewModel`。PDF 請求仍可選擇 `unpdf` 等本機剖析器。逐次請求的思考設定及百度子來源會被忽略。
+從 1.7.0 起，下列連線欄位一律回傳附遷移說明的 HTTP 400，不受 `allowUserKeys` 影響。一般呼叫使用插槽，測試已儲存的供應商使用 `provider`。PDF 請求仍可選擇 `unpdf` 等本機剖析器。逐次請求的思考設定及百度子來源會被忽略。
 
 | 路由 | 退役欄位 |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
 | `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (未指定已儲存供應商時) |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (僅遠端) |
 | `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
 | `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |

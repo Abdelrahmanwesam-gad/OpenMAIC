@@ -1666,6 +1666,7 @@
     "accountVoiceDeleteRemote": "从 {{provider}} 删除",
     "accountVoiceDeleteConfirm": "确定从你的 {{provider}} 账号永久删除“{{name}}”吗？使用该音色的课程和其他应用将无法再使用它。",
     "accountVoiceDeleteFailed": "{{provider}} 未确认音色已删除。",
+    "accountVoiceListFailed": "无法加载 {{provider}} 的音色。",
     "elevenLabsVoiceVerification": "音色“{{name}}”已创建，需由 ElevenLabs 账号所有者完成验证后才能使用。",
     "elevenLabsVoiceCatalogueHint": "此服务使用已配置的音色列表。要试听或选择新克隆的音色，请让设置管理员将其 ID 加入服务的 voices 配置。",
     "elevenLabsVerifiedVoiceCatalogue": "完成验证后，请让设置管理员将此 ID 加入服务的 voices 配置。",

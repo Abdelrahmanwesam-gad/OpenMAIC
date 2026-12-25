@@ -8875,7 +8875,7 @@
         "tags": ["speech"],
         "summary": "Speak a text",
         "requestBody": {
-          "description": "At most 1048576 bytes.",
+          "description": "At most 37748736 bytes.",
           "required": true,
           "content": {
             "application/json": {

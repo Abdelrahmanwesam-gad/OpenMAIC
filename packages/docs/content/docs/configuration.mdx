@@ -344,15 +344,12 @@ A deployment that wants users to reach internal services declares those provider
 
 ### API clients and deprecated request fields
 
-In 1.7.0, the connection fields below return HTTP 400 with migration instructions, regardless of `allowUserKeys`. Use slots for normal calls, `provider` for saved-provider tests, and `previewProvider` / `previewModel` for previews. A PDF request may still select a local parser such as `unpdf`. Per-request thinking and Baidu sub-source selections are ignored.
+In 1.7.0, the connection fields below return HTTP 400 with migration instructions, regardless of `allowUserKeys`. Use slots for normal calls and `provider` for saved-provider tests. A PDF request may still select a local parser such as `unpdf`. Per-request thinking and Baidu sub-source selections are ignored.
 
 | Route | Retired fields |
 | --- | --- |
 | `POST /api/chat/pi` | `model`, `apiKey`, `baseUrl`, `providerType`, `webSearchProviderId`, `webSearchApiKey`, `webSearchBaseUrl`, `webSearchModelId` |
 | `POST /api/verify-model` | `apiKey`, `baseUrl`, `providerType`, `model` (without a saved provider) |
-| `POST /api/generate/tts` | `ttsProviderId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/generate/voice` | `providerId`, `ttsApiKey`, `ttsBaseUrl`, `ttsModelId` |
-| `POST /api/transcription` | `providerId`, `modelId`, `apiKey`, `baseUrl` |
 | `POST /api/parse-pdf` | `apiKey`, `baseUrl`, `providerId` (remote only) |
 | `POST /api/verify-pdf-provider` | `providerId`, `apiKey`, `baseUrl`, `accessKeyId`, `accessKeySecret` |
 | `POST /api/provider/probe-models` | `baseUrl`, `apiKey`, `modelsUrl` |

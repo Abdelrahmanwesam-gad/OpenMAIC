@@ -202,7 +202,8 @@ defines but no handler serves yet answer `501 NOT_IMPLEMENTED`, and
 ## The contract
 
 Each business area is a resource: `generations`, `courses`, `folders`,
-`sessions`, `materials` with `material-folders`. They follow the same pattern:
+`sessions`, `materials` with `material-folders`. They follow the same pattern
+([speech](#speech-in-the-contract) keeps nothing and does not):
 
 | Operation | Shape |
 | --- | --- |
@@ -230,7 +231,8 @@ is recorded in the transaction that applies the command: in `runtime_commands`,
 which every resource shares, or for generations in `generation_run_commands`.
 
 **Bodies.** At most 1 MiB for a command on a generation and for a message, 64 KiB
-for every other one; the limit applies while the body is read (`413`). A `PUT`
+for every other one; the limit applies while the body is read (`413`). A call that
+carries a recording takes 36 MiB (see [Speech](#speech-in-the-contract)). A `PUT`
 carries raw bytes instead of JSON, at most 8 MiB. Any other body that is not JSON or does
 not match the schema answers `400` and says where, not what it held.
 
@@ -407,6 +409,29 @@ Material folders are not the course folders.
 - **Content** is sent by the Runtime itself, whole and without ranges: images,
   audio and video can be shown in place, anything else is a download. An image
   found in a material has an id of its own and is read as the content of that id.
+
+### Speech in the contract
+
+Speech, transcription and the voices of the speech service
+(`lib/server/audio/**`) are calls, not commands: nothing is stored, so they have
+no `Idempotency-Key`, no `seq` and no notification.
+
+- **The service** is the one the owner's model settings chose. A voice belongs to
+  one account: a call that names the `provider`, `service` or `expectedSeq` it goes
+  by is refused with `409 CONFLICT` when the settings have moved on.
+- **Recordings** travel as base64. After decoding one may hold 25 MiB; the speech
+  service's own limits on size and length apply too, and a recording over any of
+  them is refused before it is sent (`413 ASR_INPUT_TOO_LARGE` for a
+  transcription).
+- **Memory.** Bodies of these calls that the process holds at once are bounded to
+  144 MiB, four of the largest, counted from before a body is read until its
+  handler is done (`runtime/server/body-budget.ts`). A call that does not fit waits
+  its turn unread. Decoding a recording and sending it on takes a few times its
+  size more while the call runs.
+- **A caller that goes away** ends a transcription, a voice call and `resumable`
+  speech at the service too. Other speech is finished, and its answer dropped.
+- **The log** has neither texts nor recordings: a service's error is cut where it
+  repeats what it was sent.
 
 ### Generation runs in the contract
 

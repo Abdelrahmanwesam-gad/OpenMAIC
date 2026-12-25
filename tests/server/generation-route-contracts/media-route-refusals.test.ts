@@ -1,11 +1,11 @@
 /**
- * Characterization: the answers the narration, image and video routes give
- * when a resolved connection cannot be used. They import nothing but the
- * routes, so they run unchanged against the routes before and after the steps
- * moved into lib/server/generation.
+ * Characterization: the answers the speech operation and the image and video routes give
+ * when a resolved connection cannot be used.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NextRequest } from 'next/server';
+
+import { speechCall } from '../../helpers/speech-call';
 
 const mocks = vi.hoisted(() => ({
   resolveMediaSlot: vi.fn(),
@@ -72,33 +72,30 @@ describe('media generation route refusals', () => {
     [
       'a browser-side provider',
       connection('browser-native-tts'),
-      { ttsVoice: 'x' },
+      { voice: 'x' },
       'INVALID_REQUEST',
       'browser-native-tts must be handled client-side',
     ],
     [
       'the automatic voice without context',
       connection('voxcpm-tts'),
-      { ttsVoice: 'voxcpm:auto' },
-      'VOXCPM_AUTO_VOICE_REQUIRES_CONTEXT',
+      { voice: 'voxcpm:auto' },
+      'VOICE_CONTEXT_REQUIRED',
       'VoxCPM Auto Voice requires agent context',
     ],
     [
       'a keyed provider without a key',
       connection('openai-tts', { apiKey: undefined }),
-      { ttsVoice: 'alloy' },
+      { voice: 'alloy' },
       'MISSING_API_KEY',
       'No API key configured for TTS provider: openai-tts',
     ],
-  ])('POST /api/generate/tts answers %s with 400', async (_case, slot, extra, errorCode, error) => {
+  ])('speech answers %s with 400', async (_case, slot, extra, code, message) => {
     mocks.resolveMediaSlot.mockResolvedValue(slot);
-    const { POST } = await import('@/app/api/generate/tts/route');
-    const response = await POST(
-      post('/api/generate/tts', { text: 'Hello', audioId: 'a1', ...extra }),
-    );
+    const response = await speechCall('synthesizeSpeech', { body: { text: 'Hello', ...extra } });
     expect(await answer(response)).toEqual({
       status: 400,
-      body: { success: false, errorCode, error },
+      body: { error: { code, message } },
     });
     expect(mocks.generateTTS).not.toHaveBeenCalled();
   });

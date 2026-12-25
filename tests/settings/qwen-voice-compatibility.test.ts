@@ -53,12 +53,11 @@ const guidance =
 const rejected = (code = 'QWEN_VC_RECLONE_REQUIRED') =>
   new Response(
     JSON.stringify({
-      error: guidance,
-      errorCode: code,
+      error: { code, message: guidance },
     }),
     { status: 409 },
   );
-const success = () => new Response(JSON.stringify({ base64: 'AQI=', format: 'wav' }));
+const success = () => new Response(JSON.stringify({ audio: 'AQI=', format: 'wav' }));
 
 class FakeAudio {
   onended: (() => void) | null = null;
