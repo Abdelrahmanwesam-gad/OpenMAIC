@@ -97,7 +97,8 @@ export function callerHeaders(headers: Headers): Headers {
 const NOT_FROM_THE_RUNTIME = new Set([...CONNECTION_HEADERS, 'content-encoding', 'date']);
 
 /**
- * The commands `authorizeSessionTurn` and `authorizeUpload` are asked about.
+ * The commands `authorizeSessionTurn`, `authorizeUpload` and `authorizeExport`
+ * are asked about.
  * They are not given the cookies.
  */
 const ADMITTED_BY_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
@@ -106,6 +107,7 @@ const ADMITTED_BY_THE_HOST: ReadonlySet<OperationId> = new Set<OperationId>([
   'answerSessionQuestion',
   'registerMaterial',
   'registerImport',
+  'startExport',
 ]);
 
 function hookHeaders({ operationId, caller }: RuntimeCall): Headers {

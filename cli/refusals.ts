@@ -4,7 +4,7 @@ import type { RuntimeApiError } from '../runtime/contract/generated/sdk';
 import { plain } from './output';
 
 /** What a command works on. */
-export type Resource = 'generation' | 'course' | 'folder' | 'session' | 'material';
+export type Resource = 'generation' | 'course' | 'folder' | 'session' | 'material' | 'export';
 
 export const LIST_COMMAND: Record<Resource, string> = {
   generation: 'openmaic runs list',
@@ -12,6 +12,7 @@ export const LIST_COMMAND: Record<Resource, string> = {
   folder: 'openmaic folders list',
   session: 'openmaic sessions list',
   material: 'openmaic materials list',
+  export: 'openmaic courses list',
 };
 
 type Explanation = readonly [problem: string, nextStep?: string];
@@ -19,6 +20,16 @@ type Explanation = readonly [problem: string, nextStep?: string];
 const NO_MATERIAL: Explanation = [
   'There is no such material in this library',
   `See the ids with: ${LIST_COMMAND.material}`,
+];
+
+const NO_COURSE: Explanation = [
+  'There is no such course in this library',
+  `See the ids with: ${LIST_COMMAND.course}`,
+];
+
+const EXPORT_FAILED: Explanation = [
+  'The course could not be exported',
+  'Try again. If it keeps failing, the log of the runtime says why.',
 ];
 
 const NOT_FOUND: Record<Resource, Explanation> = {
@@ -30,6 +41,7 @@ const NOT_FOUND: Record<Resource, Explanation> = {
   folder: ['There is no such folder in this library', `See the ids with: ${LIST_COMMAND.folder}`],
   session: ['There is no such conversation', `See the ids with: ${LIST_COMMAND.session}`],
   material: NO_MATERIAL,
+  export: NO_COURSE,
 };
 
 const FOLDER_NAME_TOO_LONG: Explanation = [
@@ -60,10 +72,23 @@ const EXPLANATIONS: Record<string, Explanation> = {
     'This library has as many folders as it can hold',
     'Delete one first: openmaic folders delete <id>. Its courses stay in the library.',
   ],
-  COURSE_NOT_FOUND: [
-    'There is no such course in this library',
-    `See the ids with: ${LIST_COMMAND.course}`,
+  COURSE_NOT_FOUND: NO_COURSE,
+  ACTIVE_EXPORT_LIMIT: [
+    'Another course of this library is still being exported',
+    'Try again when that is over.',
   ],
+  EXPORT_QUEUE_FULL: [
+    'The runtime has too many exports to make already',
+    'Try again in a few minutes.',
+  ],
+  EXPORT_TOO_LARGE: [
+    'The course is too large to export',
+    'The file can have up to 1 GB, and each image, audio or video in it up to 200 MB.',
+  ],
+  EXPORT_PROJECT_UNAVAILABLE: [
+    'A project in this course is no longer available, so the course cannot be exported',
+  ],
+  EXPORT_FAILED,
   MATERIAL_NOT_FOUND: NO_MATERIAL,
   MATERIAL_QUOTA_EXCEEDED: [
     'This library has as many materials as it can hold',
@@ -110,7 +135,12 @@ function explanation({ code, message }: RuntimeApiError, resource: Resource): Ex
   return known ?? ['The runtime refused this', `Details: ${plain(message)}`];
 }
 
-export function refusalText(error: RuntimeApiError, resource: Resource): string {
-  const [problem, nextStep] = explanation(error, resource);
-  return `${problem} (${plain(error.code)})${nextStep ? `\n${nextStep}` : ''}`;
-}
+const text = ([problem, nextStep]: Explanation, code: string) =>
+  `${problem} (${plain(code)})${nextStep ? `\n${nextStep}` : ''}`;
+
+export const refusalText = (error: RuntimeApiError, resource: Resource): string =>
+  text(explanation(error, resource), error.code);
+
+/** What the user is told about an export that failed. */
+export const exportProblem = (code = 'EXPORT_FAILED'): string =>
+  text(Object.hasOwn(EXPLANATIONS, code) ? EXPLANATIONS[code]! : EXPORT_FAILED, code);

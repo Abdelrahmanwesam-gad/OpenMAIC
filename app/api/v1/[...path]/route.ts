@@ -114,6 +114,8 @@ async function forward(req: Request): Promise<Response> {
           ...(route.operationId.startsWith('pblApplication') && { origin: sent('origin') }),
           [IDEMPOTENCY_KEY_HEADER]: sent(IDEMPOTENCY_KEY_HEADER),
           'last-event-id': sent('last-event-id'),
+          range: sent('range'),
+          'if-range': sent('if-range'),
         },
         caller: req.headers,
         body,

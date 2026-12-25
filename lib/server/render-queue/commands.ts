@@ -1,10 +1,10 @@
 /**
  * A job from its registration to the queue, as the Runtime contract has it:
- * the commands, each applied once per idempotency key, and the parts of the
- * archive. Video exports and course imports share them ({@link uploadedJobs});
- * each registers its own. A refusal is thrown as a {@link RenderCommandError},
- * and gives the key back. From `queued` on the job is its runner's
- * (`./runner.ts`, `../course-import/runner.ts`).
+ * the commands, each applied once per idempotency key ({@link jobCommands}),
+ * and the parts of the archive of those that have one ({@link uploadedJobs}).
+ * Each kind registers its own jobs. A refusal is thrown as a
+ * {@link RenderCommandError}, and gives the key back. From `queued` on the job
+ * is its runner's (`./runner.ts`, `./worker.ts`).
  */
 import { withOwnerTransaction, type OwnerTransaction } from '@/lib/persistence/owner-transaction';
 import { acceptCommandIn, type AcceptedCommand } from '@/lib/persistence/runtime-commands';
@@ -66,16 +66,19 @@ export async function admitJob<K extends JobKind>(
   kind: K,
   options: JobOptions[K],
   { maxJobs, maxJobsPerOwner }: { maxJobs: number; maxJobsPerOwner: number },
+  /** What to work on, for a job without an archive: it is queued at once. */
+  source?: unknown,
 ): Promise<string> {
   if (!(await hasRenderQueueStorage())) throw new RenderCommandError('STORAGE_UNSUPPORTED');
   const { ownerId } = actor;
-  const admitted = await createRenderJob(db, { kind, ownerId, options, maxJobs, maxJobsPerOwner });
+  const job = { kind, ownerId, options, source, maxJobs, maxJobsPerOwner };
+  const admitted = await createRenderJob(db, job);
   if ('refused' in admitted) throw new RenderCommandError(admitted.refused);
   return admitted.id;
 }
 
 /** The commands of one kind of job; `type` is its resource in the contract. */
-export function uploadedJobs<K extends JobKind>(kind: K, type: ResourceType, wake: () => void) {
+export function jobCommands<K extends JobKind>(kind: K, type: ResourceType, wake: () => void) {
   /** Apply a command; `apply` answers the job's id. */
   function once(
     principal: OwnerPrincipal,
@@ -102,6 +105,28 @@ export function uploadedJobs<K extends JobKind>(kind: K, type: ResourceType, wak
 
   return {
     once,
+    lockJob,
+    cancel(principal: OwnerPrincipal, key: string, id: string): Promise<AcceptedCommand> {
+      return once(principal, { action: 'cancel', target: id, key }, async (tx) => {
+        await lockJob(tx, id);
+        await cancelRenderJob(tx.db, id);
+        tx.afterCommit(wake);
+        return id;
+      });
+    },
+  };
+}
+
+/** {@link jobCommands} of a kind whose client sends an archive. */
+export function uploadedJobs<K extends Exclude<JobKind, 'export'>>(
+  kind: K,
+  type: ResourceType,
+  wake: () => void,
+) {
+  const commands = jobCommands(kind, type, wake);
+  const { once, lockJob } = commands;
+  return {
+    ...commands,
 
     /** Store part `number` (from 1) of the archive, the one after those received. */
     async receivePart(
@@ -149,15 +174,6 @@ export function uploadedJobs<K extends JobKind>(kind: K, type: ResourceType, wak
         const received = inputParts.reduce((total, part) => total + part.bytes, 0);
         if (received !== options!.bytes) throw new RenderCommandError('UPLOAD_INCOMPLETE');
         await queueRenderJob(tx.db, id);
-        tx.afterCommit(wake);
-        return id;
-      });
-    },
-
-    cancel(principal: OwnerPrincipal, key: string, id: string): Promise<AcceptedCommand> {
-      return once(principal, { action: 'cancel', target: id, key }, async (tx) => {
-        await lockJob(tx, id);
-        await cancelRenderJob(tx.db, id);
         tx.afterCommit(wake);
         return id;
       });
