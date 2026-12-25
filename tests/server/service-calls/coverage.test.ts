@@ -87,6 +87,7 @@ const SENDERS: Record<string, string> = {
   'lib/media/resolve-stored-bytes.ts': IN_BROWSER,
   'lib/model-settings/client.ts': IN_BROWSER,
   'lib/orchestration/registry/client.ts': IN_BROWSER,
+  'lib/owner-settings/stores.ts': IN_BROWSER,
   'lib/pdf/alidocmind-client.ts': 'the SDK signs and sends, inside `serviceSdkCall`',
   'lib/pdf/pdf-providers.ts': 'downloads the images of a parsed document from their storage',
   'lib/persistence/asset-byte-store.ts': "the deployment's own object storage",
