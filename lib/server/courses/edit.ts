@@ -89,13 +89,18 @@ export function checkCourseEdit(courseId: string, body: EditCourseBody): CourseE
 }
 
 /**
- * How long the key of an edit is kept. An editor saves after every pause in
- * typing, so these are most of an owner's commands. A key only spares a client
- * that lost an answer a conflict with its own edit, and clients resend within
- * seconds or when a laptop wakes up; after that the page revisions still refuse
- * a second application.
+ * How long the key of an edit of existing pages is kept. An editor saves after
+ * every pause in typing, so these are most of an owner's commands. Their key
+ * only spares a client that lost an answer a conflict with its own edit, and
+ * clients resend within seconds or when a laptop wakes up; after that the page
+ * revisions still refuse a second application.
  */
 export const EDIT_KEY_KEPT_MS = 24 * 60 * 60 * 1000;
+
+/** Whether the revisions of its pages refuse the edit once it was applied. */
+function isGuardedByRevisions({ scenes, moved, stage, outline }: CourseEdit<AppScene>): boolean {
+  return moved.length === 0 && !stage && !outline && scenes.every(({ baseSeq }) => baseSeq > 0);
+}
 
 export async function editCourseOnce(
   principal: OwnerPrincipal,
@@ -104,11 +109,17 @@ export async function editCourseOnce(
   body: EditCourseBody,
 ): Promise<AcceptedCommand> {
   const edit = checkCourseEdit(courseId, body);
+  // Only the keys of guarded edits are ever forgotten.
+  const action = isGuardedByRevisions(edit) ? 'edit-pages' : 'edit';
   return applyCourseCommandOnce(
     principal,
-    { type: 'course', action: 'edit', target: courseId, key, request: body },
+    { type: 'course', action, target: courseId, key, request: body },
     async (documents, tx) => {
-      await forgetOldCommandsIn(tx, { type: 'course', action: 'edit', keepMs: EDIT_KEY_KEPT_MS });
+      await forgetOldCommandsIn(tx, {
+        type: 'course',
+        action: 'edit-pages',
+        keepMs: EDIT_KEY_KEPT_MS,
+      });
       await documents.editDocument(courseId, edit);
     },
   );

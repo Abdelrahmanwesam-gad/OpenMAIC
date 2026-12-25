@@ -114,6 +114,14 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
     expect((await document()).scenes.map(({ order }) => order)).toEqual([1, 2, 3]);
   });
 
+  it('moves the modification time of the course when only a page changes', async () => {
+    const before = await client.getCourseSnapshot({ id });
+    const { seq } = await edit({ scenes: [write('a', 1, 1, { title: 'Edited' })] });
+    const after = await client.getCourseSnapshot({ id });
+    expect(after.updatedAt).toBeGreaterThan(before.updatedAt);
+    expect(after.seq).toBe(seq);
+  });
+
   it('refuses the whole edit when one of its pages has moved on', async () => {
     await edit({ scenes: [write('a', 1, 1, { title: 'First' })] });
     const before = await client.getCourseSnapshot({ id });
@@ -354,7 +362,7 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
     expect(await titleOf('a')).toBe('After');
   });
 
-  it('forgets the keys of old edits and of nothing else', async () => {
+  it('forgets the keys of old edits of pages and of nothing else', async () => {
     const keys = async () =>
       (
         await kernel.pool.query(
@@ -363,6 +371,12 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
         )
       ).rows.map(({ key }) => key);
     await client.renameCourse({ id, idempotencyKey: 'old-rename', body: { name: 'New' } });
+    // Nothing but their key tells that these were applied.
+    const added = { scenes: [write('new', 0, 4)] };
+    await edit(added, 'old-add');
+    await edit({ removed: [{ id: 'new', baseSeq: 1 }] }, 'old-remove');
+    await edit({ stage: { style: 'old' } }, 'old-stage');
+    await edit({ stage: { style: 'new' } }, 'new-stage');
     await edit({ scenes: [write('a', 1, 1)] }, 'old-edit');
     await edit({ scenes: [write('a', 2, 1)] }, 'recent-edit');
     const age = (key: string, ms: number) =>
@@ -371,11 +385,24 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('editing a course over the Runtime
           WHERE owner_id = $1 AND idempotency_key = $2`,
         [ownerId, key, ms],
       );
-    await age('old-rename', 2 * EDIT_KEY_KEPT_MS);
-    await age('old-edit', EDIT_KEY_KEPT_MS + 60_000);
+    for (const key of ['old-rename', 'old-add', 'old-remove', 'old-stage', 'old-edit']) {
+      await age(key, EDIT_KEY_KEPT_MS + 60_000);
+    }
     await age('recent-edit', EDIT_KEY_KEPT_MS - 60_000);
     await edit({ scenes: [write('a', 3, 1)] }, 'z-edit');
-    expect(await keys()).toEqual(['old-rename', 'recent-edit', 'z-edit']);
+    expect(await keys()).toEqual([
+      'new-stage',
+      'old-add',
+      'old-rename',
+      'old-stage',
+      'recent-edit',
+      'z-edit',
+    ]);
+
+    // Sent again, they are not applied again.
+    expect((await edit(added, 'old-add')).duplicate).toBe(true);
+    expect((await edit({ stage: { style: 'old' } }, 'old-stage')).duplicate).toBe(true);
+    expect((await document()).stage).toMatchObject({ style: 'new' });
 
     // An edit sent again after its key is gone is refused, not applied twice.
     expect(await refusal(edit({ scenes: [write('a', 1, 1)] }, 'old-edit'))).toEqual(CONFLICT);

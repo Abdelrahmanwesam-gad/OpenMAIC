@@ -711,7 +711,7 @@ class OwnerBoundDocumentStore<TScene extends SceneLike, TStage extends Stage>
             );
           }
           for (const scene of written) await pinned.putScene(stageId, scene);
-          if (structural || edit.stage || edit.outline) {
+          if (structural || written.length > 0 || edit.stage || edit.outline) {
             await pinned.putStage(
               stageId,
               sanitizeSceneContent(patched(stage)) as unknown as TStage,
