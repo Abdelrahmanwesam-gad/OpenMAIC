@@ -1975,6 +1975,8 @@ export type SynthesizeSpeechBody = {
   };
   /** true: a connection that times out is tried again, and the call ends when the caller goes away. */
   resumable?: boolean;
+  /** What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256. */
+  metadata?: Record<string, string>;
 };
 
 export type SynthesizedSpeech = {
@@ -1996,6 +1998,8 @@ export type TranscribeBody = {
     provider: string;
     model?: string;
   };
+  /** What a host adds to relate the call to its own records. OpenMAIC does not read it. At most 16 entries, names up to 64 characters, values up to 256. */
+  metadata?: Record<string, string>;
 };
 
 export type Transcription = {

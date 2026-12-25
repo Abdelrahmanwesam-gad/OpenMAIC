@@ -24,6 +24,18 @@ export class InvalidReferenceAudioError extends Error {
   }
 }
 
+/** A reference sample this browser cannot use, for a reason other than {@link InvalidReferenceAudioError}. */
+export class ReferenceSampleError extends Error {
+  constructor(
+    readonly code: 'VOICE_SAMPLE_TOO_LARGE' | 'VOICE_SAMPLE_UNREADABLE',
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = 'ReferenceSampleError';
+  }
+}
+
 function readAscii(bytes: Uint8Array, start: number, end: number): string {
   return String.fromCharCode(...bytes.subarray(start, end));
 }

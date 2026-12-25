@@ -265,7 +265,7 @@ afterEach(() => {
 });
 
 describe('speech lifecycle observer', () => {
-  it('sends the line with the voice and options, and nothing of the host or the page', async () => {
+  it('snapshots host metadata for synthesis without changing provider options', async () => {
     mocks.voiceOptions.mockResolvedValue({ prompt: 'calm' });
     requestMetadata = ({ messageId, partId }) => ({ messageId, partId, turnId: 'turn' });
     act(() => root.render(createElement(Probe)));
@@ -276,6 +276,7 @@ describe('speech lifecycle observer', () => {
       voice: 'alloy',
       speed: 1,
       providerOptions: { prompt: 'calm' },
+      metadata: { messageId: 'message', partId: 'part-1', turnId: 'turn' },
     });
     await respond(0);
   });
@@ -286,7 +287,16 @@ describe('speech lifecycle observer', () => {
     act(() => root.render(createElement(Probe)));
     await seal('part-1');
     expect(requests).toHaveLength(1);
+    expect(requests[0].body.metadata).toBeUndefined();
     await respond(0);
+  });
+  it('speaks the line when host metadata is over the limits', async () => {
+    requestMetadata = ({ partId }) => ({ partId, note: 'x'.repeat(257) });
+    act(() => root.render(createElement(Probe)));
+    await seal('part-1');
+    expect(requests[0].body.metadata).toEqual({ partId: 'part-1' });
+    await respond(0);
+    expect(playbackEvent).toHaveBeenCalled();
   });
 
   it.each([

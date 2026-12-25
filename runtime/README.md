@@ -428,6 +428,8 @@ no `Idempotency-Key`, no `seq` and no notification.
   handler is done (`runtime/server/body-budget.ts`). A call that does not fit waits
   its turn unread. Decoding a recording and sending it on takes a few times its
   size more while the call runs.
+- **A host's own fields** go in `metadata` of a speech or transcription call.
+  OpenMAIC neither reads nor logs them.
 - **A caller that goes away** ends a transcription, a voice call and `resumable`
   speech at the service too. Other speech is finished, and its answer dropped.
 - **The log** has neither texts nor recordings: a service's error is cut where it

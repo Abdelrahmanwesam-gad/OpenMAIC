@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { Value } from 'typebox/value';
+
 import { isVoiceUnavailableCode } from '@/lib/audio/provider-error';
 import { speechErrorCode, synthesizeSpeech, transcribeRecording } from '@/lib/speech-client';
+import { SynthesizeSpeechBody, TranscribeBody } from '@/runtime/contract';
 
 const request = vi.fn<typeof fetch>();
 const sent = () => JSON.parse(String(request.mock.calls.at(-1)?.[1]?.body));
@@ -52,4 +55,21 @@ it('does not send a recording too large for any service', async () => {
   const error = await transcribeRecording(recording, {}).catch((caught: unknown) => caught);
   expect(speechErrorCode(error)).toBe('ASR_INPUT_TOO_LARGE');
   expect(request).not.toHaveBeenCalled();
+});
+
+it("sends a host's fields as metadata, without those over the contract's limits", async () => {
+  request.mockImplementation(async () => Response.json({ audio: 'AQI=', format: 'mp3', text: '' }));
+  const kept = { text: 'a name of the request is free', ['n'.repeat(64)]: 'v'.repeat(256) };
+  const metadata = { ...kept, ['n'.repeat(65)]: 'x', long: 'v'.repeat(257) };
+  await synthesizeSpeech({ text: 'Hello', metadata });
+  expect(sent()).toEqual({ text: 'Hello', metadata: kept });
+  expect(Value.Check(SynthesizeSpeechBody, sent())).toBe(true);
+  // The contract itself refuses them.
+  expect(Value.Check(SynthesizeSpeechBody, { text: 'Hello', metadata })).toBe(false);
+
+  const many = Object.fromEntries(Array.from({ length: 17 }, (_, index) => [`n${index}`, 'v']));
+  await transcribeRecording(new Blob(['a'], { type: 'audio/webm' }), { metadata: many });
+  expect(Object.keys(sent().metadata)).toHaveLength(16);
+  expect(Value.Check(TranscribeBody, sent())).toBe(true);
+  expect(Value.Check(TranscribeBody, { ...sent(), metadata: many })).toBe(false);
 });

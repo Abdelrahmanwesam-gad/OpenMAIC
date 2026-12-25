@@ -38,13 +38,13 @@ import {
   saveAccountVoice,
   useAllVoiceProfiles,
 } from '@/lib/audio/voxcpm-voices';
-import { speechErrorCode, speechRuntime } from '@/lib/speech-client';
+import { speechRuntime } from '@/lib/speech-client';
 import { errorText } from '@/lib/i18n/error-text';
 import { createLogger } from '@/lib/logger';
-import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
 import { cn } from '@/lib/utils';
+import { voiceFailureText } from './voice-failure-text';
 import { VoicePreviewButton } from './voice-preview-button';
 
 const log = createLogger('AccountVoices');
@@ -85,6 +85,9 @@ function AccountVoiceEditor({
   const { t } = useI18n();
   const isMiniMax = providerId === 'minimax-tts';
   const provider = isMiniMax ? 'MiniMax' : 'ElevenLabs';
+  const minSeconds = isMiniMax
+    ? MINIMAX_MIN_REFERENCE_DURATION_SECONDS
+    : MIN_REFERENCE_DURATION_SECONDS;
   const hasVoiceCatalogue = !!configuredVoices?.length;
   const discoversAccountVoices = personalKey && !hasVoiceCatalogue;
   const canDeleteRemote = personalKey && account.canDeleteRemote;
@@ -147,11 +150,9 @@ function AccountVoiceEditor({
     if (confirmId && !confirming?.canDelete) setConfirmId(null);
   }, [confirmId, confirming]);
 
-  /** A refusal is told by its code; what failed on this page (the sample, saving) says why. */
   const failureText = (error: unknown, fallbackKey: string) => {
     log.error('Voice request failed:', error);
-    if (error instanceof Error && !(error instanceof RuntimeApiError)) return error.message;
-    return errorText(t, speechErrorCode(error), fallbackKey, { provider });
+    return voiceFailureText(t, error, fallbackKey, { provider, minSeconds });
   };
 
   const clearSample = () => {
@@ -252,11 +253,7 @@ function AccountVoiceEditor({
     <section className="space-y-3">
       <h3 className="text-base font-semibold">{t('settings.accountVoiceTitle', { provider })}</h3>
       <p id="account-voice-reference-hint" className="text-xs text-muted-foreground">
-        {t('settings.accountVoiceReferenceHint', {
-          minSeconds: isMiniMax
-            ? MINIMAX_MIN_REFERENCE_DURATION_SECONDS
-            : MIN_REFERENCE_DURATION_SECONDS,
-        })}
+        {t('settings.accountVoiceReferenceHint', { minSeconds })}
       </p>
       {!isMiniMax && hasVoiceCatalogue && (
         <p className="text-xs text-muted-foreground">

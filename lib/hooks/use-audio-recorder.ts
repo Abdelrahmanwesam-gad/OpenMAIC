@@ -57,14 +57,18 @@ export interface UseAudioRecorderOptions {
   /** When true and using browser-native ASR, recognition stays active until explicitly stopped. */
   continuous?: boolean;
   /**
-   * Fields a host relates a transcription to its own context with. Not sent:
-   * the Runtime contract has no place for them.
+   * Extra fields for the server transcription request, for example to relate
+   * it to the caller's context. They are sent as its `metadata`. The latest
+   * value is read when a recording is uploaded. At most 16 entries, names up to
+   * 64 characters, values up to 256: entries over a limit are left out, and the
+   * recording is still transcribed. Browser-native recognition sends no
+   * request, so it does not use them.
    */
   transcriptionFields?: Readonly<Record<string, string>>;
 }
 
 export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
-  const { onTranscription, onError, continuous = false } = options;
+  const { onTranscription, onError, continuous = false, transcriptionFields } = options;
   const { locale, t } = useI18n();
   const localeRef = useRef(locale);
   const tRef = useRef(t);
@@ -72,6 +76,10 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
     localeRef.current = locale;
     tRef.current = t;
   }, [locale, t]);
+  const transcriptionFieldsRef = useRef(transcriptionFields);
+  useEffect(() => {
+    transcriptionFieldsRef.current = transcriptionFields;
+  }, [transcriptionFields]);
 
   const [isStarting, setIsStarting] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -165,12 +173,17 @@ export function useAudioRecorder(options: UseAudioRecorderOptions = {}) {
           : { blob: audioBlob, fileName: 'recording.webm' };
 
         if (!isCurrentSession(session)) return;
-        const text = await transcribeRecording(
+        // The contract has no `callId`: a host that serves the request may add one.
+        const result: { text: string; callId?: unknown } = await transcribeRecording(
           blob,
-          { fileName, language: setup?.language },
+          { fileName, language: setup?.language, metadata: transcriptionFieldsRef.current },
           controller.signal,
         );
-        if (isCurrentSession(session)) onTranscription?.(text);
+        if (isCurrentSession(session)) {
+          if (typeof result.callId === 'string' && result.callId)
+            onTranscription?.(result.text, { callId: result.callId });
+          else onTranscription?.(result.text);
+        }
       } catch (error) {
         if (!isCurrentSession(session) || controller.signal.aborted) return;
         log.error('Transcription error:', error);

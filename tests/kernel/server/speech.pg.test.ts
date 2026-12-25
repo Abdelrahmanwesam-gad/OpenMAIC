@@ -148,6 +148,35 @@ describe.skipIf(!process.env.PG_CONTRACT_URL)('speech over the Runtime entry', (
     );
   });
 
+  it("takes a host's own fields, which change nothing in the call and are not logged", async () => {
+    const id = owner();
+    const lines: unknown[] = [];
+    for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+      vi.spyOn(console, method).mockImplementation((...args) => void lines.push(args));
+    }
+    const metadata = { voice: 'host-voice', course: 'host-course-7' };
+    await kernel.as(id).synthesizeSpeech({ body: { text: TEXT, voice: 'Rachel' } });
+    await kernel.as(id).synthesizeSpeech({ body: { text: TEXT, voice: 'Rachel', metadata } });
+    const [plain, marked] = mocks.fetch.mock.calls.map(([url, init]) => [String(url), init.body]);
+    expect(marked).toEqual(plain);
+    const [first, second] = mocks.usage.mock.calls;
+    expect(second).toEqual(first);
+    expect(await kernel.as(id).transcribe({ body: { ...recorded, metadata } })).toEqual({
+      text: 'What is a cell?',
+    });
+    expect(JSON.stringify(lines)).not.toContain('host-');
+
+    mocks.fetch.mockClear();
+    const tooLong = { note: 'x'.repeat(257) };
+    for (const [path, body] of [
+      ['/v1/speech', { text: TEXT, metadata: tooLong }],
+      ['/v1/transcriptions', { ...recorded, metadata: tooLong }],
+    ] as const) {
+      expect(await post(id, path, body)).toMatchObject(refusal(400, 'INVALID_REQUEST'));
+    }
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
   it("serves a visitor without a workspace with the deployment's service", async () => {
     // A new visitor: the web server made the owner for this very request.
     const principal = { ...servicePrincipal(visitor()), assurance: 'minted' as const };

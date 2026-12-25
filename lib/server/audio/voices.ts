@@ -4,7 +4,7 @@
  * VoiceRegistrationAdapter makes the calls.
  */
 import { TTS_PROVIDERS } from '@/lib/audio/constants';
-import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
+import { VoiceRefusedError, VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 import { QwenVoiceCloneError, qwenVoiceCloneErrorMessage } from '@/lib/audio/qwen-voice-clone';
 import { normalizeVoiceDesign } from '@/lib/audio/voice-design';
 import {
@@ -273,6 +273,9 @@ export async function registerVoice(
     }
     if (error instanceof InvalidReferenceAudioError) {
       throw new SpeechRefusal(400, hostErrorCode(error.code), error.message);
+    }
+    if (error instanceof VoiceRefusedError) {
+      throw new SpeechRefusal(502, hostErrorCode(error.code), error.message);
     }
     if (deadline.aborted) {
       throw new SpeechRefusal(

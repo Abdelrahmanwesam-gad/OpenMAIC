@@ -67,7 +67,11 @@ interface DiscussionTTSOptions {
   /** Optional observer; failures must never affect playback. */
   onPlayDiagnostic?: (event: PlayDiagnostic) => void;
   onPlaybackEvent?: (event: DiscussionPlaybackEvent) => void;
-  /** Optional host attribution, kept with the line. Not sent: the Runtime contract has no field for it. */
+  /**
+   * Optional host attribution, copied into a nested request metadata field. Never changes synthesis options.
+   * At most 16 entries, names up to 64 characters, values up to 256. Entries over a limit are left out;
+   * the line is still spoken.
+   */
   requestMetadata?: (segment: {
     messageId: string;
     partId: string;
@@ -480,6 +484,7 @@ export function useDiscussionTTS({
           voice: item.voiceId,
           speed: ttsSpeed,
           providerOptions,
+          metadata: item.requestMetadata,
         },
         controller.signal,
       ).catch((error: unknown) => {

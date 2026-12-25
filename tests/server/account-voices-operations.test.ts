@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
+import { VoiceRefusedError, VoiceVerificationRequiredError } from '@/lib/audio/provider-error';
 import {
   setDeploymentConfigForTests,
   setWorkspaceLayerLoaderForTests,
@@ -111,6 +111,19 @@ describe('account voice management on the active workspace speech service', () =
       expect(mocks.delete).not.toHaveBeenCalled();
     },
   );
+
+  it('answers a refusal of the service with its code, and any other failure without one', async () => {
+    mocks.register.mockRejectedValueOnce(new VoiceRefusedError('VOICE_ACCOUNT_FULL', 'No slots'));
+    const refused = await register({});
+    expect(refused.status).toBe(502);
+    expect(await refused.json()).toEqual({
+      error: { code: 'VOICE_ACCOUNT_FULL', message: 'No slots' },
+    });
+    mocks.register.mockRejectedValueOnce(new Error('Something else'));
+    expect(await (await register({})).json()).toMatchObject({
+      error: { code: 'GENERATION_FAILED' },
+    });
+  });
 
   it('returns the created ElevenLabs ID without marking a voice awaiting verification as registered', async () => {
     setWorkspaceLayerLoaderForTests(async () => ({

@@ -137,7 +137,7 @@ export function ASRSettings({ view, apply, entry }: ServicePanelProps) {
         try {
           const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
           const uploadAudio = await normalizeASRUploadAudio(providerId, audioBlob, use.modelId);
-          const text = await transcribeRecording(uploadAudio.blob, {
+          const { text } = await transcribeRecording(uploadAudio.blob, {
             fileName: uploadAudio.fileName,
             // The saved service is tested with the server's configuration of it.
             preview: { provider: entry.id, model: (use.inUse && use.modelId) || undefined },

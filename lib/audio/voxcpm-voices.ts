@@ -31,6 +31,7 @@ import {
 } from '@/lib/audio/voice-registration-client';
 import {
   InvalidReferenceAudioError,
+  ReferenceSampleError,
   MIN_REFERENCE_DURATION_SECONDS,
   MINIMAX_MIN_REFERENCE_DURATION_SECONDS,
   QWEN_MIN_REFERENCE_DURATION_SECONDS,
@@ -148,6 +149,10 @@ async function decodeAudioBlob(blob: Blob): Promise<AudioBuffer> {
   try {
     const arrayBuffer = await blob.arrayBuffer();
     return await audioContext.decodeAudioData(arrayBuffer.slice(0));
+  } catch (error) {
+    throw new ReferenceSampleError('VOICE_SAMPLE_UNREADABLE', 'Unable to decode the audio', {
+      cause: error,
+    });
   } finally {
     await audioContext.close().catch(() => undefined);
   }
@@ -187,12 +192,18 @@ export function normalizeElevenLabsReferenceAudio(file: File) {
 
 export async function validateVoxCPMReferenceAudio(blob: Blob): Promise<void> {
   if (blob.size > VOXCPM_REFERENCE_AUDIO_MAX_BYTES) {
-    throw new Error('Reference audio must be 10 MB or smaller');
+    throw new ReferenceSampleError(
+      'VOICE_SAMPLE_TOO_LARGE',
+      'Reference audio must be 10 MB or smaller',
+    );
   }
 
   const audioBuffer = await decodeAudioBlob(blob);
   if (audioBuffer.duration > VOXCPM_REFERENCE_AUDIO_MAX_SECONDS) {
-    throw new Error('Reference audio must be 60 seconds or shorter');
+    throw new ReferenceSampleError(
+      'VOICE_SAMPLE_TOO_LARGE',
+      'Reference audio must be 60 seconds or shorter',
+    );
   }
 }
 
@@ -212,7 +223,10 @@ export async function normalizeVoxCPMReferenceAudio(
 
   const wavBlob = await audioBlobToWav(blob);
   if (wavBlob.size > VOXCPM_REFERENCE_AUDIO_MAX_BYTES) {
-    throw new Error('Reference audio must be 10 MB or smaller after conversion');
+    throw new ReferenceSampleError(
+      'VOICE_SAMPLE_TOO_LARGE',
+      'Reference audio must be 10 MB or smaller after conversion',
+    );
   }
   return {
     blob: wavBlob,

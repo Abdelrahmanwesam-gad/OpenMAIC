@@ -459,8 +459,29 @@ it('rejects a sub-ten-second upload before enrollment', async () => {
   duration = 9.99;
   await render();
   await createVoice();
-  await waitForUI(() => expect(host.querySelector('[role=alert]')?.textContent).toContain('10'));
+  await waitForUI(() =>
+    expect(host.querySelector('[role=alert]')?.textContent).toBe(
+      'settings.accountVoiceReferenceHint MiniMax 10',
+    ),
+  );
   expect(fetchRequest).not.toHaveBeenCalled();
+  expect(await db.voiceProfiles.count()).toBe(0);
+});
+
+it.each([
+  ['VOICE_SAMPLE_UNCLEAR', 'settings.voiceSampleUnclear'],
+  ['VOICE_ACCOUNT_FULL', 'settings.voiceAccountFull'],
+  ['GENERATION_FAILED', 'settings.voxcpmCloneSaveFailed'],
+])('says what to change about a sample refused with %s', async (code, sentence) => {
+  fetchRequest.mockResolvedValueOnce(
+    Response.json({ error: { code, message: 'The text of the server' } }, { status: 502 }),
+  );
+  await render();
+  await createVoice();
+  await waitForUI(() =>
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(sentence),
+  );
+  expect(host.textContent).not.toContain('The text of the server');
   expect(await db.voiceProfiles.count()).toBe(0);
 });
 
@@ -851,7 +872,9 @@ it('does not offer to re-enroll a created ElevenLabs voice when saving locally f
   fetchRequest.mockResolvedValueOnce(Response.json({ voiceId: 'created-voice', registered: true }));
   await createVoice();
   await waitForUI(() =>
-    expect(host.querySelector('[role=alert]')?.textContent).toContain('Storage unavailable'),
+    expect(host.querySelector('[role=alert]')?.textContent).toContain(
+      'settings.voxcpmCloneSaveFailed',
+    ),
   );
   expect(put).toHaveBeenCalled();
   expect(button('settings.voxcpmAddClone').disabled).toBe(true);
