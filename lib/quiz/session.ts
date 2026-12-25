@@ -10,7 +10,7 @@
  */
 import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { createLogger } from '@/lib/logger';
-import { currentLearnerKey, isLearnersOwn } from '@/lib/runtime/learner-key';
+import { getLearnerKey, isLearnersOwn } from '@/lib/runtime/learner-key';
 import type { QuizQuestion } from '@/lib/types/stage';
 
 import { loadQuizAttempts, quizRuntime, type QuizAttempt, type QuizResult } from './attempts';
@@ -124,7 +124,7 @@ export class QuizSession {
       const [attempts, learner] = await Promise.all([
         loadQuizAttempts(this.options.stageId),
         // Without it, answers kept on the device could not be told from another account's.
-        currentLearnerKey(),
+        getLearnerKey(),
       ]);
       if (turn !== this.turn) return;
       this.learner = learner;

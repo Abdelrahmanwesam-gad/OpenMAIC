@@ -10,7 +10,7 @@ import type { QuizQuestion } from '@/lib/types/stage';
 const identity = vi.hoisted(() => ({ learnerKey: 'user:a', known: true }));
 vi.mock('@/lib/runtime/learner-key', async (original) => ({
   ...(await original<typeof import('@/lib/runtime/learner-key')>()),
-  currentLearnerKey: async () => {
+  getLearnerKey: async () => {
     if (!identity.known) throw new Error('503');
     return identity.learnerKey;
   },

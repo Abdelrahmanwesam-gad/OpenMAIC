@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const identity = vi.hoisted(() => ({ learnerKey: 'user-a' }));
 vi.mock('@/lib/runtime/learner-key', async (original) => ({
   ...(await original<typeof import('@/lib/runtime/learner-key')>()),
-  currentLearnerKey: async () => identity.learnerKey,
+  getLearnerKey: async () => identity.learnerKey,
 }));
 
 type Position = { sceneId: string; actionIndex: number; updatedAt: number };
@@ -84,7 +84,8 @@ describe('the position in a course', () => {
   });
 
   it('is sent at once with a page, and at most every ten seconds while it plays', async () => {
-    const { flushPositions, moveToPage, moveToStep } = await page();
+    const { flushPositions, loadPosition, moveToPage, moveToStep } = await page();
+    await loadPosition(course);
     await moveToPage(course, 'p2');
     await settle();
     expect(sent).toEqual([at('p2')]);

@@ -12,7 +12,7 @@ import { clearCurrentScene, loadCurrentScene } from '@/lib/document-store/curren
 import { createLogger } from '@/lib/logger';
 import { clearCursor, loadCursor, saveCursor, type PlaybackCursor } from '@/lib/playback/cursor';
 import { PENDING_SCENE_ID } from '@/lib/playback/pending-scene';
-import { currentLearnerKey, isLearnersOwn } from '@/lib/runtime/learner-key';
+import { getLearnerKey, isLearnersOwn } from '@/lib/runtime/learner-key';
 import { createRuntimeClient, RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const log = createLogger('LearningPosition');
@@ -86,7 +86,7 @@ export async function loadPosition(courseId: string): Promise<LearningPosition |
   const [left, saved] = await Promise.all([
     unsentPosition(courseId).catch(() => null),
     savedPosition(courseId),
-    currentLearnerKey().then(
+    getLearnerKey().then(
       (key) => (learner = key),
       () => undefined,
     ),
@@ -130,10 +130,13 @@ async function note(courseId: string, position: LearningPosition, now: boolean):
   const course = courseOf(courseId);
   if (same(course.position, position)) return;
   course.position = position;
-  const unsent = { ...position, updatedAt: new Date().toISOString(), learnerKey: learner };
-  await saveCursor(courseId, unsent).catch((error) =>
-    log.warn(`The position in course ${courseId} could not be kept:`, error),
-  );
+  // On the device only when it is known whose it is: anybody would take it over.
+  if (learner) {
+    const unsent = { ...position, updatedAt: new Date().toISOString(), learnerKey: learner };
+    await saveCursor(courseId, unsent).catch((error) =>
+      log.warn(`The position in course ${courseId} could not be kept:`, error),
+    );
+  }
   if (now) void send(courseId);
   else course.timer ??= setTimeout(() => void send(courseId), PLAYING_SAVE_MS);
 }
@@ -209,7 +212,7 @@ function forgetLearner(): void {
   for (const { timer } of courses.values()) if (timer) clearTimeout(timer);
   courses.clear();
   learner = undefined;
-  void currentLearnerKey().then(
+  void getLearnerKey().then(
     (key) => (learner = key),
     () => undefined,
   );
