@@ -71,7 +71,7 @@ describe('exporting a course in the browser', () => {
       return { resource: { id: 'export-1' } };
     });
     const exporting = start();
-    expect(isExportBusy('classroomZip')).toBe(true);
+    expect(isExportBusy()).toBe(true);
     await exporting;
     expect(runtime.startExport.mock.calls[0]![0]).toMatchObject({
       id: 'course-1',
@@ -82,7 +82,7 @@ describe('exporting a course in the browser', () => {
       ['export.exportSuccess', { id: 'toast', action: undefined, description: undefined }],
     ]);
     expect(untold()).toEqual([]);
-    expect(isExportBusy('classroomZip')).toBe(false);
+    expect(isExportBusy()).toBe(false);
   });
 
   it.each([
@@ -93,7 +93,7 @@ describe('exporting a course in the browser', () => {
     await start();
     expect(runtime.startExport).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('export.error.unsaved', { id: 'toast' });
-    expect(isExportBusy('classroomZip')).toBe(false);
+    expect(isExportBusy()).toBe(false);
   });
 
   it('says what the file lacks', async () => {
@@ -116,6 +116,28 @@ describe('exporting a course in the browser', () => {
     expect(toast.error.mock.calls[0]![0]).toBe(text);
     expect(saveAs).not.toHaveBeenCalled();
     expect(untold()).toEqual([]);
+  });
+
+  it.each([
+    ['pptx', 'EXPORT_TOO_LARGE', 'export.error.slidesTooLarge'],
+    ['pptx', 'EXPORT_EMPTY', 'export.noSlides'],
+    ['html', 'EXPORT_TOO_LARGE', 'export.error.htmlTooLarge'],
+    ['script-md', 'EXPORT_EMPTY', 'export.nothingToExport'],
+  ] as const)('says it for the format: %s, %s', async (format, errorCode, text) => {
+    answers({ ...DONE, format, status: 'failed', errorCode });
+    await exportCourse('course-1', { format, language: 'en-US' }, t);
+    expect(toast.error.mock.calls[0]![0]).toBe(text);
+  });
+
+  it.each([
+    ['Tides.html', 3, undefined],
+    ['Tides.html', 200 * 1024 * 1024, 'export.htmlLarge'],
+    ['Tides.zip', 200 * 1024 * 1024, 'export.htmlZipFallback export.htmlZipFallbackDesc'],
+  ])('says what an offline page has become: %s, %i bytes', async (name, bytes, description) => {
+    answers({ ...DONE, format: 'html', name, bytes });
+    await exportCourse('course-1', { format: 'html', language: 'en-US' }, t);
+    const [shown] = [...toast.success.mock.calls, ...toast.warning.mock.calls];
+    expect(shown![1].description).toBe(description);
   });
 
   it('says why an export cannot start', async () => {

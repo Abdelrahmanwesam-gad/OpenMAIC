@@ -19,6 +19,7 @@ import {
 import type { Queryable } from '@openmaic/storage/document/pg';
 import type { StageLinkLifecycleData } from '@/lib/agent-runtime/lifecycle';
 
+import { configuredAppOrigin } from '@/lib/server/app-origin';
 import { classroomPageUrl } from '@/lib/classroom/scene-deep-link';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { getServerPersistenceProvider } from '@/lib/persistence/server-provider';
@@ -196,19 +197,6 @@ function notYoursResult(subject: string) {
   );
 }
 
-// A background run has no browser request. Only use the operator's public origin.
-function classroomOrigin(): string {
-  const configured = process.env.OPENMAIC_APP_ORIGIN?.trim();
-  if (!configured) return '';
-  try {
-    const url = new URL(configured);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return '';
-    return url.origin;
-  } catch {
-    return '';
-  }
-}
-
 export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never, never>[] {
   const createStage: AgentTool<typeof CreateStageParams, unknown> = {
     name: 'create_stage',
@@ -248,7 +236,7 @@ export function buildCurriculumTools(deps: CurriculumToolDeps): AgentTool<never,
       // owner-bound. A foreign document at the same id is readable, but its
       // producer marker cannot match this session and the write gate refuses it.
       const stageId = stageIdForCall(deps.sessionId, callId);
-      const url = classroomPageUrl(classroomOrigin(), stageId);
+      const url = classroomPageUrl(configuredAppOrigin() ?? '', stageId);
       const existing = await deps.store.loadDocument(stageId);
       if (signal?.aborted) throw new Error('aborted');
       if (existing) {

@@ -14,7 +14,7 @@ vi.mock('@/lib/server/ssrf-guard', async (importOriginal) => ({
 }));
 
 import { PUBLIC_FILE_LIMITS, publicFiles } from '@/lib/server/course-export/public-files';
-import { ArchiveTooLargeError, StoredZipWriter } from '@/lib/server/course-export/stored-zip';
+import { StoredZipWriter } from '@/lib/server/course-export/stored-zip';
 
 import { openBytes } from '../import/_package';
 
@@ -42,7 +42,7 @@ describe('the archive writer', () => {
     };
     const exact = size(10_000);
     expect(size(exact)).toBe(exact);
-    expect(() => size(exact - 1)).toThrow(ArchiveTooLargeError);
+    expect(() => size(exact - 1)).toThrow(expect.objectContaining({ code: 'EXPORT_TOO_LARGE' }));
   });
 
   it.each(['../a', '/a', 'a\\b', ''])('refuses the path %j', (path) => {

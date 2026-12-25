@@ -86,15 +86,6 @@ export function mediaArchivePath(index: number, extension: string | undefined): 
   )}`;
 }
 
-export function mediaPosterArchiveMetadata() {
-  return canonicalArchiveMedia('image', {});
-}
-
-export function mediaPosterArchivePath(index: number): string {
-  const { extension } = mediaPosterArchiveMetadata();
-  return `media/asset-${index + 1}.poster.${extension}`;
-}
-
 /** Bytes fetched from a legacy audio URL during export, with its assigned archive path. */
 export interface LegacyAudioBlob {
   zipPath: string;

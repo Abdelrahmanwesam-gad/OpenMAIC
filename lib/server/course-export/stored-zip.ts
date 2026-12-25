@@ -10,12 +10,7 @@ import { crc32 } from 'node:zlib';
 
 import { isSafeArchivePath, STORED_ZIP_MAX_ENTRIES } from '@openmaic/exporter/zip';
 
-export class ArchiveTooLargeError extends Error {
-  constructor(maxBytes: number) {
-    super(`The archive would be larger than ${maxBytes} bytes`);
-    this.name = 'ArchiveTooLargeError';
-  }
-}
+import { tooLarge } from './errors';
 
 /** Names are UTF-8. */
 const FLAG_UTF8 = 0x0800;
@@ -76,7 +71,7 @@ export class StoredZipWriter {
     this.centralBytes += header.length;
     this.offset += local.length + size;
     if (this.offset + this.centralBytes + END_BYTES > this.maxBytes) {
-      throw new ArchiveTooLargeError(this.maxBytes);
+      throw tooLarge(`The archive would be larger than ${this.maxBytes} bytes`);
     }
     yield local;
     yield data;

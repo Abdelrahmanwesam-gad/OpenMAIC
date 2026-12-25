@@ -64,6 +64,9 @@ jobs:
           node scripts/assert-pg-contract-suites.mjs "$STORAGE_VITEST_RESULTS" \
             --baseline "$STORAGE_PG_BASELINE"
 
+      - name: Player of offline pages, which the course exports read
+        run: pnpm build:standalone-player
+
       # App-domain PostgreSQL contracts, on the same server as the package
       # suite above. Each vitest worker runs them in a database of its own,
       # derived from PG_CONTRACT_URL (tests/pg-contract-database.ts): advisory
