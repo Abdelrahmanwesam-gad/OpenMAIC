@@ -199,6 +199,13 @@ export async function fetchScenesByIds(stageId: string, ids: readonly string[]):
   return perChunk.flat();
 }
 
+const seqByScene = new WeakMap<Scene, number>();
+
+/** The revision a scene had when {@link fetchScenesByIds} read it. */
+export function sceneSeqOf(scene: Scene): number | undefined {
+  return seqByScene.get(scene);
+}
+
 /** One chunk, which the server may answer in several parts: large scenes do not fit in one. */
 async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise<Scene[]> {
   const scenes: Scene[] = [];
@@ -215,7 +222,11 @@ async function fetchSceneChunk(stageId: string, ids: readonly string[]): Promise
       throw error;
     }
     if (!Array.isArray(batch.scenes)) return scenes;
-    scenes.push(...batch.scenes.map((scene) => scene.content as unknown as Scene));
+    for (const { content, seq } of batch.scenes) {
+      const scene = content as unknown as Scene;
+      seqByScene.set(scene, seq);
+      scenes.push(scene);
+    }
     const remaining = batch.remaining ?? [];
     // Each part has to bring the end closer.
     if (remaining.length >= wanted.length) return scenes;

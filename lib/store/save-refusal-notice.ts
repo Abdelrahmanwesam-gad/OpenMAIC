@@ -10,15 +10,15 @@
  * import graph stays free of the toast and the translations.
  */
 
-import { HttpDocumentStoreError } from '@openmaic/storage';
 import { toast } from 'sonner';
 import i18n from '@/lib/i18n/config';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 
 const noticed = new Set<string>();
 
 /** Whether an error is the server refusing this viewer's write. */
 export function isRefusedSave(error: unknown): boolean {
-  return error instanceof HttpDocumentStoreError && (error.status === 401 || error.status === 403);
+  return error instanceof RuntimeApiError && (error.status === 401 || error.status === 403);
 }
 
 export function noticeRefusedSave(stageId: string, error: unknown): void {

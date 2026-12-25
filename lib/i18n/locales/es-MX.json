@@ -1174,6 +1174,15 @@
     "renameFailed": "Error al renombrar el aula",
     "deleteFailed": "Error al eliminar el aula",
     "saveRefused": "Tus cambios no se guardaron: no tienes permiso para editar esta clase.",
+    "pageConflict": {
+      "changed": "La página {{page}} también se cambió en otro lugar. ¿Qué versión conservar?",
+      "useMine": "La mía",
+      "useTheirs": "La otra",
+      "removedHere": "La página {{page}} que eliminaste se cambió en otro lugar. ¿Eliminarla de todos modos?",
+      "removedThere": "La página {{page}} se eliminó en otro lugar. ¿Conservar la tuya?",
+      "remove": "Eliminar",
+      "keep": "Conservar"
+    },
     "searchPlaceholder": "Buscar cursos...",
     "searchAriaLabel": "Buscar cursos",
     "clearSearch": "Borrar",

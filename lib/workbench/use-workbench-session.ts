@@ -21,13 +21,15 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 // calls it `LIFECYCLE`. The values are the same durable event names.
 import { HOST_AGENT_LIFECYCLE as LIFECYCLE } from '@/lib/agent-runtime/lifecycle';
 import { getDocumentStore } from '@/lib/document-store/store';
+import { openCourseSaver } from '@/lib/course-saving/open-course';
+import type { CourseSaver } from '@/lib/course-saving/course-saver';
+import { courseSaver } from '@/lib/course-saving/savers';
 import { recordAgentChange } from '@/lib/edit/course-edit';
 import { useCourseTimeline } from '@/lib/edit/course-timeline';
 import { keepLocalWhereUnchanged } from '@/lib/edit/scene-echo';
 import type { AppDocumentOutline } from '@/lib/document-store/persistence-types';
 import { hydratePBLScenesFromRuntime } from '@/lib/pbl/v2/runtime/hydration';
 import { watchOwnerNotifications } from '@/lib/owner-notifications-client';
-import { forgetKnownScenes } from '@/lib/store/known-scenes';
 import { recordServerCourseName, serverCourseNameOf } from '@/lib/utils/server-course-names';
 import {
   forgetServerRosterBase,
@@ -60,6 +62,7 @@ import {
   type StageRoster,
   mergeFetchedScenes,
   type StageManifest,
+  type StageManifestDiff,
   withLocalSceneOrder,
 } from '@/lib/workbench/stage-freshness';
 import {
@@ -428,17 +431,16 @@ export function useWorkbenchStream(
  * the edit, and the queued save would then write the copy over it. There is no
  * merging: the scene keeps its old rev in the rendered manifest, so a later pass
  * reads it again; the pass runs as soon as the save finishes (`stageSyncRequest`).
- * Writes are last-write-wins on the server, so a remote change to the scene that
- * landed before that save is replaced by it. A scene with no unsaved edit takes
- * the server's copy outright, including the page open in the editor.
+ * A remote change to the scene that landed before that save makes the server
+ * refuse it, and the save settles the two versions (`lib/course-saving`). A scene
+ * with no unsaved edit takes the server's copy outright, including the page open
+ * in the editor.
  *
  * The check runs before the read and again after it. A read older than an edit
  * made since it started is dropped, even if that edit is already saved.
  *
- * A structural or outline change waiting in the debounce is different: its flush
- * saves the store's scene list as the whole document, deleting whatever is absent
- * from it, so holding remote scenes back would erase them. They are taken on top of
- * the local list and order; only a scene deleted locally stays out.
+ * While a structural or outline change waits in the debounce, remote scenes are taken
+ * on top of the local list and order; only a scene deleted locally stays out.
  *
  * FAILURE CONTRACT (cr D3-F1 hardening): a pass whose batch fetch returns
  * NOTHING for a non-empty request aborts WITHOUT advancing the rendered
@@ -469,19 +471,33 @@ function rosterOf(stage: Stage): StageRoster {
 async function readScenes(
   stageId: string,
   ids: readonly string[],
-): Promise<{ scenes: Scene[]; foldFailures: number }> {
+): Promise<{ scenes: Scene[]; stored: ReadonlyMap<string, Scene>; foldFailures: number }> {
   const fetched = await fetchScenesByIds(stageId, ids);
   const folded = await Promise.allSettled(
     fetched.map((scene) => hydratePBLScenesFromRuntime(stageId, [scene])),
   );
   return {
     scenes: folded.flatMap((result) => (result.status === 'fulfilled' ? result.value : [])),
+    stored: new Map(fetched.map((scene) => [scene.id, scene])),
     foldFailures: folded.filter((result) => result.status === 'rejected').length,
   };
 }
 
 /** A stage rev no manifest carries: the next pass treats the stage as moved. */
 const UNVERIFIED_STAGE_REV = -1;
+
+/** A page whose revision this tab does not know is read, so that a save can say what it started from. */
+function withUnknownRevisions(
+  diff: StageManifestDiff,
+  manifest: StageManifest,
+  saver: CourseSaver | undefined,
+): StageManifestDiff {
+  const listed = new Set([...diff.changed, ...diff.added]);
+  const unknown = manifest.scenes
+    .map(({ id }) => id)
+    .filter((id) => !listed.has(id) && saver?.knownSeq(id) === null);
+  return unknown.length === 0 ? diff : { ...diff, changed: [...diff.changed, ...unknown] };
+}
 
 export function useStageFreshnessSync(
   stageId: string | null,
@@ -643,6 +659,15 @@ export function useStageFreshnessSync(
           const scenes = [...loadedScenes].sort((a, b) => a.order - b.order);
           const record = doc.outline as AppDocumentOutline | undefined;
           const outlines = (record?.outlines as SceneOutline[]) ?? [];
+          openCourseSaver(
+            requestedStage,
+            {
+              stage: doc.stage as unknown as Stage,
+              scenes: doc.scenes as unknown as Scene[],
+              outline: record && { outlines, generationComplete: record.generationComplete },
+            },
+            new Map(manifest.scenes.map(({ id, rev }) => [id, rev])),
+          );
           useStageStore.setState((state) => ({
             stage: (doc.stage as unknown as Stage) ?? state.stage,
             scenes,
@@ -716,7 +741,12 @@ export function useStageFreshnessSync(
       }
 
       const previousStageRev = renderedManifest.current.rev;
-      const diff = diffStageManifest(renderedManifest.current, manifest);
+      const saver = courseSaver(requestedStage);
+      const diff = withUnknownRevisions(
+        diffStageManifest(renderedManifest.current, manifest),
+        manifest,
+        saver,
+      );
       if (diff.changed.length === 0 && diff.added.length === 0 && diff.removed.length === 0) {
         // Only the stage rev moved (an outline/stage-name/roster write): scene
         // content is unchanged, the roster may not be.
@@ -724,11 +754,17 @@ export function useStageFreshnessSync(
         return;
       }
 
-      const idsToFetch = [...diff.changed, ...diff.added];
+      // A page at the revision this tab's own save or read left it at has nothing new.
+      const revById = new Map(manifest.scenes.map(({ id, rev }) => [id, rev]));
+      const held = new Set(useStageStore.getState().scenes.map((scene) => scene.id));
+      const ownSaves = [...diff.changed, ...diff.added].filter(
+        (id) => held.has(id) && saver?.knownSeq(id) === revById.get(id),
+      );
+      const idsToFetch = [...diff.changed, ...diff.added].filter((id) => !ownSaves.includes(id));
       const idsToRead = idsToFetch.filter((id) => !hasUnsavedSceneEdit(requestedStage, id));
       const queuedAtRead = hasQueuedWholeDocumentChange(requestedStage);
       if (queuedAtRead || idsToRead.length < idsToFetch.length) heldBackForSave.current = true;
-      const { scenes: fetched, foldFailures } = await readScenes(requestedStage, idsToRead);
+      const { scenes: fetched, stored, foldFailures } = await readScenes(requestedStage, idsToRead);
       if (!isCurrent()) return;
 
       // D3-F1 structural guard: a non-empty request that fetched NOTHING must
@@ -777,7 +813,9 @@ export function useStageFreshnessSync(
         ? keepLocalWhereUnchanged(localScenes, applicable)
         : applicable;
 
-      const appliedIds = new Set(applicable.map((scene) => scene.id));
+      const appliedIds = new Set([...applicable.map((scene) => scene.id), ...ownSaves]);
+      for (const { id } of applicable) saver?.recordServerPage(stored.get(id)!);
+      for (const id of removable) saver?.recordServerRemoval(id);
       const merge = mergeFetchedScenes({
         current: localScenes,
         fetched: keepLocalList ? withLocalSceneOrder(localScenes, incoming) : incoming,
@@ -812,7 +850,6 @@ export function useStageFreshnessSync(
         (renderedManifest.current as StageManifest).scenes.map((scene) => [scene.id, scene]),
       );
       for (const sceneId of removable) renderedById.delete(sceneId);
-      forgetKnownScenes(requestedStage, removable);
       for (const sceneId of appliedIds) {
         const fresh = freshById.get(sceneId);
         if (fresh) renderedById.set(sceneId, fresh);
@@ -931,6 +968,7 @@ export function useStageFreshnessSync(
       };
       if (!stageRosterChanged(shown, roster)) {
         recordServerRosterBase(requestedStage, server);
+        courseSaver(requestedStage)?.recordServerStage(server as Partial<Stage>);
         return true;
       }
       let base = serverRosterBaseOf(requestedStage);
@@ -947,6 +985,7 @@ export function useStageFreshnessSync(
       });
       void refreshAccountVoicesForRoster(roster.generatedAgentConfigs);
       recordServerRosterBase(requestedStage, server);
+      courseSaver(requestedStage)?.recordServerStage(server as Partial<Stage>);
       return true;
     };
 

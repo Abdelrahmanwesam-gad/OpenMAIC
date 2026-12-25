@@ -1174,6 +1174,15 @@
     "renameFailed": "Échec du renommage de la classe",
     "deleteFailed": "Échec de la suppression de la classe",
     "saveRefused": "Vos modifications n’ont pas été enregistrées : vous n’avez pas le droit de modifier ce cours.",
+    "pageConflict": {
+      "changed": "La page {{page}} a aussi été modifiée ailleurs. Quelle version garder ?",
+      "useMine": "La mienne",
+      "useTheirs": "L’autre",
+      "removedHere": "La page {{page}} que vous avez supprimée a été modifiée ailleurs. La supprimer quand même ?",
+      "removedThere": "La page {{page}} a été supprimée ailleurs. Garder la vôtre ?",
+      "remove": "Supprimer",
+      "keep": "Garder"
+    },
     "searchPlaceholder": "Rechercher un cours…",
     "searchAriaLabel": "Rechercher un cours",
     "clearSearch": "Effacer",

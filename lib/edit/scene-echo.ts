@@ -13,7 +13,7 @@
  * `<p>`). Every comparison here is made on the form the server would hold.
  */
 
-import { fieldFingerprint, trackedSceneFields } from '@/lib/edit/course-timeline';
+import { fieldFingerprint, sameField, trackedSceneFields } from '@/lib/edit/course-timeline';
 import { migrateScene } from '@/lib/edit/slide-schema';
 import { pblSceneAsPersisted } from '@/lib/pbl/v2/runtime/persisted-scene';
 import { sanitizeSceneContent } from '@/lib/sanitize/scene-content';
@@ -86,4 +86,57 @@ export function keepLocalWhereUnchanged(
     if (taken) return merged as unknown as Scene;
     return local.order === server.order ? local : ({ ...local, order: server.order } as Scene);
   });
+}
+
+/**
+ * Whether two copies of a page hold the same content, its position aside.
+ * `measured` also compares the sizes a browser measures, for a page someone
+ * changed by hand.
+ */
+export function isSamePage(left: Scene, right: Scene, { measured = false } = {}): boolean {
+  if (left === right) return true;
+  return pageFields(left, right).every((field) =>
+    measured
+      ? sameField(fieldOf(storedForm(left), field), fieldOf(storedForm(right), field))
+      : sameStoredField(field, left, right),
+  );
+}
+
+/**
+ * The page on screen with what changed on the server since `base`, the server's
+ * copy it was made from: a field only one side changed is taken from that side.
+ * `null` when both changed the same field differently, which nobody but the user
+ * can settle. The object on screen is returned when nothing is taken.
+ */
+export function mergePage(base: Scene | undefined, local: Scene, server: Scene): Scene | null {
+  const merged: Record<string, unknown> = { ...local };
+  let taken = false;
+  for (const field of pageFields(local, server)) {
+    if (sameStoredField(field, local, server)) continue;
+    if (!base) return null;
+    if (sameStoredField(field, server, base)) continue;
+    if (!sameStoredField(field, local, base)) return null;
+    const value = fieldOf(server, field);
+    if (value === undefined) delete merged[field];
+    else merged[field] = value;
+    taken = true;
+  }
+  const order = !base || local.order === base.order ? server.order : local.order;
+  if (!taken && order === local.order) return local;
+  return { ...merged, order } as unknown as Scene;
+}
+
+const fieldOf = (scene: Scene, field: string) =>
+  (scene as unknown as Record<string, unknown>)[field];
+
+const pageFields = (left: Scene, right: Scene) => [
+  ...new Set([...trackedSceneFields(left), ...trackedSceneFields(right)]),
+];
+
+function sameStoredField(field: string, left: Scene, right: Scene): boolean {
+  if (fieldOf(left, field) === fieldOf(right, field)) return true;
+  return sameField(
+    withoutMeasuredSizes(field, fieldOf(storedForm(left), field)),
+    withoutMeasuredSizes(field, fieldOf(storedForm(right), field)),
+  );
 }

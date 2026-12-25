@@ -1,0 +1,133 @@
+/** The savers (`savers.ts`) over the stage store. */
+import { recordAgentChange } from '@/lib/edit/course-edit';
+import { applyKnownMediaAllocations } from '@/lib/media/reconcile-scene-media';
+import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
+import type { Scene } from '@/lib/types/stage';
+import { isStageDeleted } from '@/lib/utils/deleted-stages';
+
+import type { CourseContent, CourseOutlineState } from './course-edit-plan';
+import { CourseSaver, type CourseSource, type PageConflict } from './course-saver';
+import { courseSaver, setCourseSaver } from './savers';
+
+/** The prompt is loaded when there is something to ask. */
+function askAbout(conflict: PageConflict): void {
+  void import('./page-conflict-notice')
+    .then((module) => module.askAboutPage(conflict))
+    .catch(() => undefined);
+}
+
+export function outlineStateOf(
+  outline: CourseOutlineState | undefined,
+): CourseOutlineState | undefined {
+  return (
+    outline && {
+      outlines: outline.outlines,
+      generationComplete: !!outline.generationComplete,
+    }
+  );
+}
+
+/**
+ * The course was read whole. The read does not say the revisions of its pages.
+ * `seqs` are those a read before it gave; without them the freshness sync brings
+ * them, and until then a page is read before it is written.
+ */
+export function openCourseSaver(
+  stageId: string,
+  content: CourseContent,
+  seqs: ReadonlyMap<string, number> = new Map(),
+): CourseSaver {
+  const saver = new CourseSaver(
+    stageId,
+    {
+      pages: new Map(
+        content.scenes.map((scene) => [
+          scene.id,
+          { scene, order: scene.order, seq: seqs.get(scene.id) ?? null },
+        ]),
+      ),
+      gone: new Set(),
+      stage: content.stage,
+      outline: outlineStateOf(content.outline),
+    },
+    askAbout,
+  );
+  setCourseSaver(saver);
+  return saver;
+}
+
+/** What this tab holds of the course, with the media stored meanwhile in its place. */
+function withStoredMedia(stageId: string, content: CourseContent): CourseContent {
+  const applied = applyKnownMediaAllocations(stageId, content.stage, content.scenes);
+  if (!applied) return content;
+  return { ...content, stage: applied.stage ?? content.stage, scenes: applied.scenes };
+}
+
+function withPages(scenes: readonly Scene[], pages: ReadonlyMap<string, Scene | null>): Scene[] {
+  const held = new Set(scenes.map((scene) => scene.id));
+  const next = scenes.flatMap((scene) => {
+    const page = pages.get(scene.id);
+    return page === null ? [] : [page ?? scene];
+  });
+  for (const [id, page] of pages) if (page && !held.has(id)) next.push(page);
+  return next.sort((a, b) => a.order - b.order);
+}
+
+/**
+ * The course on screen while it is open in this saver, else `left`: what it
+ * held when it was last there.
+ */
+export function courseSource(saver: CourseSaver, left: CourseContent): CourseSource {
+  const { stageId } = saver;
+  let content = left;
+  const live = () => {
+    const state = useStageStore.getState();
+    return state.stage?.id === stageId && courseSaver(stageId) === saver ? state : null;
+  };
+  return {
+    read() {
+      const state = live();
+      if (state?.stage) {
+        const { stage, scenes, outlines, generationComplete } = state;
+        content = { stage, scenes, outline: { outlines, generationComplete } };
+      }
+      return withStoredMedia(stageId, content);
+    },
+    replacePages(pages) {
+      content = { ...content, scenes: withPages(content.scenes, pages) };
+      const before = live();
+      if (!before) return;
+      const scenes = withPages(before.scenes, pages);
+      const kept = scenes.some((scene) => scene.id === before.currentSceneId);
+      useStageStore.setState({
+        scenes,
+        stageSyncApplied: before.stageSyncApplied + 1,
+        ...(kept ? {} : { currentSceneId: scenes.at(-1)?.id ?? null }),
+      });
+      // A step of its own, like what the sync brings: undo reaches the version it replaced.
+      recordAgentChange(before);
+    },
+  };
+}
+
+/** Save what the user chose, now when the course is still open. */
+export async function saveAfterChoice(conflict: PageConflict): Promise<void> {
+  const { saver, source, sceneId, kind } = conflict;
+  const structure = kind !== 'changed';
+  const isOpen =
+    courseSaver(saver.stageId) === saver && useStageStore.getState().stage?.id === saver.stageId;
+  if (isOpen) {
+    markStagePersistenceDirty([
+      { kind: 'scene', sceneId },
+      ...(structure ? [{ kind: 'structure' } as const] : []),
+    ]);
+    // What fails stays in the queue of the open course.
+    await flushStageSave().catch(() => undefined);
+    return;
+  }
+  await saver.save(
+    source,
+    { pages: new Set([sceneId]), structure, stage: false, outline: false },
+    () => isStageDeleted(saver.stageId),
+  );
+}

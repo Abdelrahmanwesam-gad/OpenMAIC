@@ -1174,6 +1174,15 @@
     "renameFailed": "重新命名失敗",
     "deleteFailed": "刪除課堂失敗",
     "saveRefused": "變更沒有儲存：你沒有編輯這堂課的權限。",
+    "pageConflict": {
+      "changed": "第 {{page}} 頁在別處也改過，保留哪一版？",
+      "useMine": "用我的",
+      "useTheirs": "用另一版",
+      "removedHere": "你刪掉的第 {{page}} 頁在別處改過，還要刪嗎？",
+      "removedThere": "第 {{page}} 頁在別處被刪了，要保留你的變更嗎？",
+      "remove": "刪除",
+      "keep": "保留"
+    },
     "searchPlaceholder": "搜尋教室...",
     "searchAriaLabel": "搜尋教室",
     "clearSearch": "清除搜尋",

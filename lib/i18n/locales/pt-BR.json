@@ -1174,6 +1174,15 @@
     "renameFailed": "Falha ao renomear a sala",
     "deleteFailed": "Falha ao excluir a sala",
     "saveRefused": "Suas alterações não foram salvas: você não tem permissão para editar esta aula.",
+    "pageConflict": {
+      "changed": "A página {{page}} também foi alterada em outro lugar. Qual versão manter?",
+      "useMine": "A minha",
+      "useTheirs": "A outra",
+      "removedHere": "A página {{page}} que você excluiu foi alterada em outro lugar. Excluir mesmo assim?",
+      "removedThere": "A página {{page}} foi excluída em outro lugar. Manter a sua?",
+      "remove": "Excluir",
+      "keep": "Manter"
+    },
     "searchPlaceholder": "Pesquisar cursos...",
     "searchAriaLabel": "Pesquisar cursos",
     "clearSearch": "Limpar",

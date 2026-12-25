@@ -1174,6 +1174,15 @@
     "renameFailed": "教室名の変更に失敗しました",
     "deleteFailed": "教室の削除に失敗しました",
     "saveRefused": "変更は保存されませんでした：このコースを編集する権限がありません。",
+    "pageConflict": {
+      "changed": "{{page}} ページ目は別の場所でも変更されました。どちらを残しますか？",
+      "useMine": "自分の版",
+      "useTheirs": "もう一方",
+      "removedHere": "削除した {{page}} ページ目が別の場所で変更されました。それでも削除しますか？",
+      "removedThere": "{{page}} ページ目は別の場所で削除されました。自分の版を残しますか？",
+      "remove": "削除",
+      "keep": "残す"
+    },
     "searchPlaceholder": "コースを検索...",
     "searchAriaLabel": "コースを検索",
     "clearSearch": "クリア",

@@ -1174,6 +1174,15 @@
     "renameFailed": "Kurs konnte nicht umbenannt werden",
     "deleteFailed": "Kurs konnte nicht gelöscht werden",
     "saveRefused": "Deine Änderungen wurden nicht gespeichert: Du darfst diesen Kurs nicht bearbeiten.",
+    "pageConflict": {
+      "changed": "Seite {{page}} wurde auch anderswo geändert. Welche Version behalten?",
+      "useMine": "Meine",
+      "useTheirs": "Die andere",
+      "removedHere": "Die gelöschte Seite {{page}} wurde anderswo geändert. Trotzdem löschen?",
+      "removedThere": "Seite {{page}} wurde anderswo gelöscht. Deine behalten?",
+      "remove": "Löschen",
+      "keep": "Behalten"
+    },
     "searchPlaceholder": "Kurse durchsuchen...",
     "searchAriaLabel": "Kurse durchsuchen",
     "clearSearch": "Suchfeld leeren",

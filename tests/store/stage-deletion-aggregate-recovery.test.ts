@@ -17,9 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { fakeStore, dbMock, prepareMock } = vi.hoisted(() => {
   const fakeStore = {
-    saveDocument: vi.fn().mockResolvedValue(undefined),
-    putScene: vi.fn().mockResolvedValue(undefined),
-    putStage: vi.fn().mockResolvedValue(undefined),
+    loadDocument: vi.fn(),
     deleteDocument: vi.fn().mockResolvedValue(undefined),
   };
   const dbMock = {
@@ -61,7 +59,7 @@ const { fakeStore, dbMock, prepareMock } = vi.hoisted(() => {
 vi.mock('@/lib/document-store', () => ({
   accessDocument: vi.fn(),
   clearCurrentScene: vi.fn().mockResolvedValue(undefined),
-  getDocumentStore: vi.fn(),
+  getDocumentStore: () => fakeStore,
   getLegacyDocumentStore: vi.fn(),
   loadCurrentScene: vi.fn().mockResolvedValue(null),
   mutateDocument: vi.fn(
@@ -115,9 +113,11 @@ import { deleteStageData } from '@/lib/utils/stage-storage';
 import { isStageDeleted, unmarkStageDeleted } from '@/lib/utils/deleted-stages';
 import { saveCurrentScene } from '@/lib/document-store';
 import type { Scene, Stage } from '@/lib/types/stage';
+import { FakeCourseRuntime } from '@/tests/helpers/fake-course-runtime';
 
 let stageCounter = 0;
 let stageId: string;
+let runtime: FakeCourseRuntime;
 
 function makeStage(id: string): Stage {
   return { id, name: 'Recoverable', createdAt: 1, updatedAt: 1 };
@@ -140,6 +140,13 @@ beforeEach(() => {
   // Fresh id per test: deletion epochs are session-scoped module state.
   stageCounter += 1;
   stageId = `stage-agg-${stageCounter}`;
+  runtime = new FakeCourseRuntime();
+  runtime.seed(makeStage(stageId), [makeScene('scene-1', stageId)], {
+    outlines: [],
+    generationComplete: false,
+  });
+  fakeStore.loadDocument.mockImplementation(runtime.loadDocument);
+  vi.stubGlobal('fetch', runtime.fetch);
   useStageStore.getState().clearStore();
   useStageStore.setState({
     stage: makeStage(stageId),
@@ -154,6 +161,7 @@ beforeEach(() => {
 afterEach(() => {
   useStageStore.getState().clearStore();
   unmarkStageDeleted(stageId);
+  vi.unstubAllGlobals();
 });
 
 describe('failed-deletion recovery of direct aggregate saves', () => {
@@ -182,18 +190,13 @@ describe('failed-deletion recovery of direct aggregate saves', () => {
     // The released save walks into the real epoch fence and drops.
     releasePrepare();
     await expect(inFlightSave).resolves.toBe(false);
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
+    expect(runtime.edits).toEqual([]);
 
     // Recovery: the re-marked aggregate flushes the CURRENT store state under
     // the CURRENT epoch, so the fenced save's content becomes durable.
     await flushStageSave();
-    expect(fakeStore.saveDocument).toHaveBeenCalledOnce();
-    const [savedDocument] = fakeStore.saveDocument.mock.calls[0]! as [
-      { stage: Stage; scenes: Scene[]; outline: { generationComplete?: boolean } },
-    ];
-    expect(savedDocument.stage.id).toBe(stageId);
-    expect(savedDocument.outline.generationComplete).toBe(true);
-    expect(savedDocument.scenes.map((scene) => scene.id)).toEqual(['scene-1']);
+    expect(runtime.outline(stageId)!.generationComplete).toBe(true);
+    expect(runtime.scenes(stageId).map((scene) => scene.id)).toEqual(['scene-1']);
     // The re-mark spans the whole aggregate: the cursor tail flushes too.
     expect(saveCurrentScene).toHaveBeenCalledWith(stageId, 'scene-1');
   });
@@ -219,9 +222,7 @@ describe('failed-deletion recovery of direct aggregate saves', () => {
     expect(isStageDeleted(stageId)).toBe(false);
 
     await flushStageSave();
-    expect(fakeStore.saveDocument).toHaveBeenCalledOnce();
-    const [savedDocument] = fakeStore.saveDocument.mock.calls[0]! as [{ scenes: Scene[] }];
-    expect(savedDocument.scenes[0]?.title).toBe('edited during deletion');
+    expect(runtime.scenes(stageId)[0]!.title).toBe('edited during deletion');
   });
 
   it('does not re-mark anything when the deletion succeeds (control)', async () => {
@@ -234,9 +235,7 @@ describe('failed-deletion recovery of direct aggregate saves', () => {
     expect(useStageStore.getState().stage).toBeNull();
     expect(snapshotPendingStageChangesForDeletion(stageId)).toEqual([]);
     await flushStageSave();
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-    expect(fakeStore.putStage).not.toHaveBeenCalled();
-    expect(fakeStore.putScene).not.toHaveBeenCalled();
+    expect(runtime.edits).toEqual([]);
     expect(saveCurrentScene).not.toHaveBeenCalled();
   });
 });

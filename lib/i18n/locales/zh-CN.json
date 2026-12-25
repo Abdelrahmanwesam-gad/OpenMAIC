@@ -1174,6 +1174,15 @@
     "renameFailed": "重命名失败",
     "deleteFailed": "删除课堂失败",
     "saveRefused": "改动没有保存：你没有编辑这节课的权限。",
+    "pageConflict": {
+      "changed": "第 {{page}} 页在别处也改过，保留哪一版？",
+      "useMine": "用我的",
+      "useTheirs": "用另一版",
+      "removedHere": "你删掉的第 {{page}} 页在别处改过，还要删吗？",
+      "removedThere": "第 {{page}} 页在别处被删了，要保留你的改动吗？",
+      "remove": "删除",
+      "keep": "保留"
+    },
     "searchPlaceholder": "搜索课程...",
     "searchAriaLabel": "搜索课程",
     "clearSearch": "清空",

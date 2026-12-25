@@ -9,12 +9,14 @@ import {
   type StageMode,
   type GeneratedAgentConfig,
 } from '@/lib/types/stage';
+import { RuntimeApiError } from '@/runtime/contract/generated/sdk';
 import { createSelectors } from '@/lib/utils/create-selectors';
 import type { ChatSession } from '@/lib/types/chat';
 import type { SceneOutline } from '@/lib/types/generation';
 import { createLogger } from '@/lib/logger';
 import { useCanvasStore } from '@/lib/store/canvas';
 import { useSettingsStore } from '@/lib/store/settings';
+import { courseSaver } from '@/lib/course-saving/savers';
 import type { StageManifest } from '@/lib/workbench/stage-freshness';
 import { applyGeneratedAgentsToRegistry } from '@/lib/orchestration/registry/store';
 import { migrateScene } from '@/lib/edit/slide-schema';
@@ -40,7 +42,6 @@ import {
   stageDeletionSettled,
 } from '@/lib/utils/deleted-stages';
 
-import { recordKnownScenes, resetKnownScenes } from '@/lib/store/known-scenes';
 import { recordServerCourseName } from '@/lib/utils/server-course-names';
 
 const log = createLogger('StageStore');
@@ -102,6 +103,10 @@ function loadStageStorageModule(): Promise<typeof import('@/lib/utils/stage-stor
 }
 
 const DEPARTING_STAGE_RETRY_DELAY_MS = 100;
+/** With the backoff below, about a quarter of an hour. */
+const DEPARTING_STAGE_MAX_ATTEMPTS = 40;
+/** Courses this tab left whose changes are still on their way. */
+let departingSaves = 0;
 
 /**
  * Saves outside the debounced flush that are writing a course right now: the
@@ -374,7 +379,8 @@ export function isStageWriteInFlight(stageId: string): boolean {
  * the copy would discard the edit on screen, and the queued save, which reads
  * the store when it starts, would then write the copy over the edit.
  *
- * Covers the scene's own edit, queued or on the wire, and a save on the wire that
+ * Covers the scene's own edit, queued or on the wire, one that waits for the user to
+ * choose between two versions, and a save on the wire that
  * writes the whole document from a snapshot, which replaces every scene and moves
  * their revisions when it lands. A whole-document change that is only QUEUED does
  * not count: see `hasQueuedWholeDocumentChange`.
@@ -383,6 +389,7 @@ export function hasUnsavedSceneEdit(stageId: string, sceneId: string): boolean {
   if (wholeDocumentSavesInFlight.has(stageId) || hasLearnerSceneChange(stageId, sceneId)) {
     return true;
   }
+  if (courseSaver(stageId)?.conflicts.has(sceneId)) return true;
   const key = pendingChangeKey({ kind: 'scene', sceneId });
   if (keepaliveSentRevisions.has(key)) return true;
   const round = flushInFlight?.stageId === stageId ? flushInFlight : null;
@@ -793,6 +800,59 @@ async function persistDirtySnapshot(
   return new Set((result?.failedChanges ?? []).map(pendingChangeKey));
 }
 
+/**
+ * Another course takes the store. What is still pending of the one it held goes
+ * on being saved from the snapshot taken here, without holding up the
+ * navigation, until the server has answered or the page closes.
+ *
+ * The deletion epoch travels with the snapshot: a deletion during the retries
+ * permanently invalidates them, even if a same-id restore lands before.
+ */
+function leaveCourse(): void {
+  const state = useStageStore.getState();
+  const stageId = state.stage?.id;
+  if (!stageId || pendingStageId !== stageId || pendingChanges.size === 0) return;
+  const dirty = new Map(pendingChanges);
+  const snapshot = persistenceSnapshot(state);
+  const epoch = stageDeletionEpoch(stageId);
+  departingSaves += 1;
+  void trackWholeDocumentSave(stageId, saveDepartingCourse(stageId, dirty, snapshot, epoch))
+    .catch((error) => {
+      log.error(`Changes of course ${stageId} were not saved after it was left:`, error);
+      noticeIfRefused(stageId, error);
+    })
+    .finally(() => {
+      departingSaves -= 1;
+    });
+}
+
+/** Whether the server answered that it will not take the change, now or later. */
+function isRefused(error: unknown): boolean {
+  if (!(error instanceof RuntimeApiError)) return false;
+  return error.status < 500 && ![408, 409, 429].includes(error.status);
+}
+
+async function saveDepartingCourse(
+  stageId: string,
+  dirty: ReadonlyMap<string, PendingEntry>,
+  snapshot: StagePersistenceSnapshot,
+  capturedEpoch: number,
+): Promise<void> {
+  let delayMs = DEPARTING_STAGE_RETRY_DELAY_MS;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const result = await persistDirtySnapshot(stageId, dirty, snapshot, capturedEpoch);
+      if (typeof result === 'string' || result.size === 0) return;
+      // Only the chats can be left over; they have their own copy on this device.
+      if (attempt > 1) return;
+    } catch (error) {
+      if (isRefused(error) || attempt >= DEPARTING_STAGE_MAX_ATTEMPTS) throw error;
+    }
+    await delay(delayMs);
+    delayMs = Math.min(delayMs * 2, SAVE_BACKOFF_MAX_MS);
+  }
+}
+
 const useStageStoreBase = create<StageState>()((set, get) => ({
   // Initial state
   stage: null,
@@ -820,64 +880,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
   // Actions
   setStage: (stage) => {
     claimStageSceneLoadToken();
-    const departingState = get();
-    if (
-      departingState.stage?.id &&
-      pendingStageId === departingState.stage.id &&
-      pendingChanges.size > 0
-    ) {
-      const departingStageId = departingState.stage.id;
-      const departingDirty = new Map(pendingChanges);
-      const departingSnapshot = persistenceSnapshot(departingState);
-      // The deletion epoch travels with the snapshot: a deletion during the
-      // retry window permanently invalidates both attempts, even if a
-      // same-id restore lands before the retry fires.
-      const departingEpoch = stageDeletionEpoch(departingStageId);
-      /**
-       * Navigation is intentionally not a durability barrier. The immutable
-       * departing snapshot is attempted immediately, retried once after a
-       * short delay, then logged and dropped so it cannot leak into the next
-       * document or block navigation indefinitely.
-       */
-      void trackWholeDocumentSave(
-        departingStageId,
-        (async () => {
-          let lastFailedKeys = new Set<string>();
-          for (let attempt = 0; attempt < 2; attempt += 1) {
-            try {
-              const result = await persistDirtySnapshot(
-                departingStageId,
-                departingDirty,
-                departingSnapshot,
-                departingEpoch,
-              );
-              // A fenced drop has nothing to retry: the deletion epoch outlives
-              // any restore, so the retry would be dropped identically. This
-              // departing snapshot is NOT covered by the deletion path's
-              // failed-delete restore (that restore is scoped to the pending
-              // map and an in-flight flush round, which this dirt already
-              // left) — on a failed delete it is fenced and dropped, an
-              // accepted consequence of navigation not being a durability
-              // barrier.
-              if (result === 'stale-dropped' || result === 'chats-dropped') return;
-              lastFailedKeys = result;
-              if (lastFailedKeys.size === 0) return;
-            } catch (error) {
-              if (attempt === 1) throw error;
-            }
-            await delay(DEPARTING_STAGE_RETRY_DELAY_MS);
-          }
-          log.warn(
-            `Departing stage ${departingStageId} dropped failed changes after one retry: ${[...lastFailedKeys].join(', ')}`,
-          );
-        })(),
-      ).catch((error) => {
-        log.error(
-          `Failed to flush departing stage ${departingStageId} after one retry; changes were dropped:`,
-          error,
-        );
-      });
-    }
+    leaveCourse();
     resetPendingChanges(stage.id);
     set({
       stage,
@@ -1425,7 +1428,7 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
         const generatingOutlines = generationComplete
           ? []
           : outlines.filter((o) => !migrated.some((s) => s.order === o.order));
-        resetKnownScenes(stageId);
+        if (latestState.stage?.id !== stageId) leaveCourse();
         set({
           stage: data.stage,
           scenes: migrated,
@@ -1485,16 +1488,6 @@ const useStageStoreBase = create<StageState>()((set, get) => ({
 }));
 
 export const useStageStore = createSelectors(useStageStoreBase);
-
-// Whatever way a scene reached the store, this tab now knows of it: a whole-document
-// save that no longer lists it is removing it (see `known-scenes.ts`).
-useStageStoreBase.subscribe((state, previous) => {
-  if (state.scenes === previous.scenes || !state.stage) return;
-  recordKnownScenes(
-    state.stage.id,
-    state.scenes.map((scene) => scene.id),
-  );
-});
 
 // ==================== Debounced Save ====================
 
@@ -1649,45 +1642,33 @@ function roundWritesWholeDocument(round: FlushRound): boolean {
  * Write what is pending while the page unloads; returns true when leaving now
  * would lose a document change, so `beforeunload` should ask first.
  *
- * The regular save reads the document before it writes, and an unload aborts
- * that read, so the write never leaves the page. Here the pending scene and
- * stage changes go straight out as keepalive requests (see
- * `writeStageChangesForUnload`).
+ * An unload aborts the requests of the regular save, so what is pending goes out
+ * as a keepalive request here (see `writeStageChangesForUnload`).
  *
  * A sent change normally leaves the queue, and comes back if its request
  * fails while the page is still alive. While another save of the course is in
- * flight it stays queued instead: that save may land after the keepalive
- * write with an older copy, and if the user stays (or the page returns from
- * the back/forward cache) the queued change is written again after it.
- *
- * Leaving would lose a change when it could not be sent this way, or when a
- * save in flight could overwrite the copy sent now with an older one: a
- * whole-document save (a structural flush round, the aggregate save, the
- * departing-course flush), or a flush round writing an older revision of the
- * same scene or stage.
+ * flight it stays queued instead: the two may arrive in either order, and if
+ * the user stays (or the page returns from the back/forward cache) what was
+ * refused is saved again.
  */
 export function writePendingChangesForUnload(): boolean {
   const stageId = pendingStageId;
-  if (!stageId || pendingChanges.size === 0) return false;
+  // A page waits for the user to choose a version, or a course left behind is still being saved.
+  const conflicted =
+    departingSaves > 0 || (!!stageId && (courseSaver(stageId)?.conflicts.size ?? 0) > 0);
+  if (!stageId || pendingChanges.size === 0) return conflicted;
   const state = useStageStore.getState();
-  if (state.stage?.id !== stageId) return false;
+  if (state.stage?.id !== stageId) return conflicted;
 
-  const pendingDocumentEntries = [...pendingChanges].filter(([, entry]) =>
-    DOCUMENT_CHANGE_KINDS.has(entry.change.kind),
-  );
-  const round = flushInFlight?.stageId === stageId ? flushInFlight : null;
-  const wholeDocumentSaveInFlight =
-    (wholeDocumentSavesInFlight.get(stageId) ?? 0) > 0 ||
-    (round !== null && roundWritesWholeDocument(round));
-  const saveInFlight = wholeDocumentSaveInFlight || round !== null;
-  const overtakesInFlightSave = pendingDocumentEntries.some(([key, entry]) => {
-    if (wholeDocumentSaveInFlight) return true;
-    const attempted = round?.dirtySnapshot.get(key);
-    return attempted !== undefined && attempted.revision !== entry.revision;
-  });
+  const saveInFlight =
+    wholeDocumentSavesInFlight.has(stageId) || flushInFlight?.stageId === stageId;
 
   const storage = stageStorageModule;
-  if (!storage) return pendingDocumentEntries.length > 0;
+  if (!storage) {
+    return [...pendingChanges.values()].some(({ change }) =>
+      DOCUMENT_CHANGE_KINDS.has(change.kind),
+    );
+  }
 
   // Entries whose revision a keepalive write in flight already carries.
   const entries = new Map(
@@ -1695,9 +1676,9 @@ export function writePendingChangesForUnload(): boolean {
       ([key, entry]) => keepaliveSentRevisions.get(key) !== entry.revision,
     ),
   );
-  if (entries.size === 0) return overtakesInFlightSave;
+  if (entries.size === 0) return conflicted;
   const snapshot = persistenceSnapshot(state);
-  if (!snapshot.stage) return false;
+  if (!snapshot.stage) return conflicted;
   const result = storage.writeStageChangesForUnload(
     stageId,
     [...entries.values()].map(({ change }) => change),
@@ -1707,6 +1688,12 @@ export function writePendingChangesForUnload(): boolean {
       currentSceneId: snapshot.currentSceneId,
       chats: snapshot.chats,
       chatSnapshot: snapshot.chatSnapshot,
+      outline: {
+        outlines: snapshot.outlines,
+        generationComplete: snapshot.generationComplete,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
     },
     stageDeletionEpoch(stageId),
   );
@@ -1736,7 +1723,7 @@ export function writePendingChangesForUnload(): boolean {
       announceStageWriteSettled();
     });
   }
-  return result.deferred.length > 0 || overtakesInFlightSave;
+  return result.losesChanges || conflicted;
 }
 
 function kickPendingSave(): void {
@@ -1766,6 +1753,8 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') kickPendingSave();
   });
+  // Back online: what could not be sent need not wait for its next retry.
+  window.addEventListener('online', kickPendingSave);
   window.addEventListener('beforeunload', handleBeforeUnload);
   // Mobile browsers often skip beforeunload; pagehide still fires on the way out.
   window.addEventListener('pagehide', () => {

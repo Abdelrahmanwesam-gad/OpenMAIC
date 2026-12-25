@@ -1174,6 +1174,15 @@
     "renameFailed": "Failed to rename classroom",
     "deleteFailed": "Failed to delete classroom",
     "saveRefused": "Your changes weren't saved: you don't have permission to edit this course.",
+    "pageConflict": {
+      "changed": "Page {{page}} was also changed elsewhere. Which version do you want to keep?",
+      "useMine": "Mine",
+      "useTheirs": "The other",
+      "removedHere": "You deleted page {{page}}, but it was changed elsewhere. Delete it anyway?",
+      "removedThere": "Page {{page}} was deleted elsewhere. Keep yours?",
+      "remove": "Delete",
+      "keep": "Keep"
+    },
     "searchPlaceholder": "Search courses...",
     "searchAriaLabel": "Search courses",
     "clearSearch": "Clear",

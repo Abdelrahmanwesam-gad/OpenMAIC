@@ -89,7 +89,7 @@ vi.mock('@/lib/utils/stage-storage', () => {
     saveStageDataIncremental: vi.fn(save),
     writeStageChangesForUnload: vi.fn((_stageId: string, changes: readonly unknown[]) => ({
       sent: changes,
-      deferred: [],
+      losesChanges: false,
       settled: (mocks.keepaliveGate ?? Promise.resolve()).then(() => mocks.keepaliveSucceeds),
     })),
     loadStageData: vi.fn().mockResolvedValue(null),
@@ -118,7 +118,7 @@ import {
   useStageStore,
   writePendingChangesForUnload,
 } from '@/lib/store/stage';
-import { unseenScenes } from '@/lib/store/known-scenes';
+import { openCourseSaver } from '@/lib/course-saving/open-course';
 import type { Scene, Stage } from '@/lib/types/stage';
 import { useStageFreshnessSync } from '@/lib/workbench/use-workbench-session';
 import {
@@ -302,14 +302,15 @@ afterEach(async () => {
 describe('a freshness sync with unsaved scene edits', () => {
   it('forgets a scene it removed, so the id written again later counts as new', async () => {
     const source = await openCourse();
-    const stored = [{ id: 'scene-2' }];
-    expect(unseenScenes('stage-a', stored, [])).toEqual([]);
+    const { stage, scenes } = useStageStore.getState();
+    const saver = openCourseSaver('stage-a', { stage: stage!, scenes });
+    expect(saver.knownSeq('scene-2')).toBeNull();
 
     remoteDelete('scene-2');
     await act(async () => source.emitFreshness());
 
     expect(useStageStore.getState().scenes.map((scene) => scene.id)).toEqual(['scene-1']);
-    expect(unseenScenes('stage-a', stored, [])).toEqual(stored);
+    expect(saver.knownSeq('scene-2')).toBeUndefined();
   });
 
   it('keeps an edit still inside the save debounce, and the save writes the edit', async () => {

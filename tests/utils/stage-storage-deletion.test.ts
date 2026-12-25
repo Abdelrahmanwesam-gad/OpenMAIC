@@ -6,9 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * The store-level tests cover snapshots that are dropped before they reach
  * storage; these tests cover the last escape hatch: a write that already
  * entered `saveStageData` / `saveStageDataIncremental` when the stage was
- * deleted. Without the tombstone re-checks, `existing === undefined` after a
- * delete routes the incremental path into a full save that rebuilds the
- * deleted document from the in-memory snapshot.
+ * deleted. Nothing of it may reach the server or this device any more.
  */
 
 const {
@@ -23,9 +21,7 @@ const {
   assetRefExists,
 } = vi.hoisted(() => {
   const fakeStore = {
-    saveDocument: vi.fn().mockResolvedValue(undefined),
-    putScene: vi.fn().mockResolvedValue(undefined),
-    putStage: vi.fn().mockResolvedValue(undefined),
+    loadDocument: vi.fn(),
     deleteDocument: vi.fn().mockResolvedValue(undefined),
   };
   const mediaToArray = vi.fn().mockResolvedValue([]);
@@ -83,10 +79,7 @@ const {
 vi.mock('@/lib/document-store', () => ({
   accessDocument: vi.fn(),
   clearCurrentScene: vi.fn().mockResolvedValue(undefined),
-  getDocumentStore: vi.fn(() => ({
-    listDocuments: vi.fn().mockResolvedValue([]),
-    loadDocument: vi.fn().mockResolvedValue(null),
-  })),
+  getDocumentStore: () => fakeStore,
   loadCurrentScene: vi.fn().mockResolvedValue(null),
   mutateDocument,
   saveCurrentScene: vi.fn().mockResolvedValue(undefined),
@@ -128,6 +121,8 @@ vi.mock('@/lib/store/stage', () => ({
   discardPendingStageChanges,
   snapshotPendingStageChangesForDeletion,
   restorePendingStageChanges,
+  // The course being saved is not the one on screen.
+  useStageStore: { getState: () => ({ stage: null }) },
 }));
 
 import {
@@ -152,16 +147,17 @@ import {
 } from '@/lib/utils/deleted-stages';
 import { saveCurrentScene } from '@/lib/document-store';
 import { saveChatSessions } from '@/lib/utils/chat-storage';
-import { withRuntimeStorageSharedLock } from '@/lib/utils/chat-storage-lock';
 import { preparePBLScenesForDocumentPersistence } from '@/lib/pbl/v2/runtime/document-persistence';
 import type { Scene } from '@/lib/types/stage';
+import { FakeCourseRuntime } from '@/tests/helpers/fake-course-runtime';
 
 let stageCounter = 0;
 let stageId: string;
+let runtime: FakeCourseRuntime;
 
 function makeData(id: string): StageStoreData {
   return {
-    stage: { id, name: 'Doomed', createdAt: 1, updatedAt: 1 },
+    stage: { id, name: 'Doomed', createdAt: 1, updatedAt: 1, style: 'edited' },
     scenes: [],
     currentSceneId: null,
     chats: [],
@@ -179,6 +175,21 @@ function makeScene(id: string, stageId: string): Scene {
   } as unknown as Scene;
 }
 
+/** The course on the server, as it was before this tab's edits. */
+function seedCourse() {
+  const { stage } = makeData(stageId);
+  runtime.seed({ ...stage, style: 'stored' }, []);
+}
+
+/** `act` happens while the save waits for the server. */
+function whileReading(act: () => void) {
+  fakeStore.loadDocument.mockImplementationOnce(async (id: string) => {
+    const document = await runtime.loadDocument(id);
+    act();
+    return document;
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   dbMock.mediaFiles._toArray.mockResolvedValue([]);
@@ -193,6 +204,10 @@ beforeEach(() => {
   // Fresh id per test: the tombstone set is session-scoped module state.
   stageCounter += 1;
   stageId = `stage-del-${stageCounter}`;
+  runtime = new FakeCourseRuntime();
+  seedCourse();
+  fakeStore.loadDocument.mockImplementation(runtime.loadDocument);
+  vi.stubGlobal('fetch', runtime.fetch);
   // Default: the document is already gone (post-delete world).
   mutateDocument.mockImplementation(
     async (
@@ -204,121 +219,69 @@ beforeEach(() => {
 
 afterEach(() => {
   unmarkStageDeleted(stageId);
+  vi.unstubAllGlobals();
 });
 
 describe('saveStageDataIncremental vs deletion', () => {
-  it('full-saves when the destination is missing and the stage is NOT deleted (pinned)', async () => {
-    await saveStageDataIncremental(
-      stageId,
-      [{ kind: 'stage' }],
-      makeData(stageId),
-      stageDeletionEpoch(stageId),
-    );
-    expect(fakeStore.saveDocument).toHaveBeenCalledOnce();
+  const save = (...dirty: PendingChange[]) =>
+    saveStageDataIncremental(stageId, dirty, makeData(stageId), stageDeletionEpoch(stageId));
+
+  it('does not create a course that is missing on the server', async () => {
+    runtime.courses.clear();
+    await expect(save({ kind: 'stage' })).rejects.toThrow('not on the server');
+    expect(runtime.edits).toEqual([]);
   });
 
-  it('drops the write instead of rebuilding a deleted document, reporting the drop', async () => {
+  it('drops the write of a deleted course, reporting the drop', async () => {
     markStageDeleted(stageId);
+    expect(await save({ kind: 'stage' })).toBe('stale-dropped');
+    expect(fakeStore.loadDocument).not.toHaveBeenCalled();
+    expect(runtime.exchanges).toEqual([]);
+  });
+
+  it('checks again after reading the course (the delete won the race)', async () => {
+    whileReading(() => markStageDeleted(stageId));
+    expect(await save({ kind: 'stage' })).toBe('stale-dropped');
+    expect(runtime.edits).toEqual([]);
+  });
+
+  it('checks again before the edit is sent (the delete lands while the pages are prepared)', async () => {
+    vi.mocked(preparePBLScenesForDocumentPersistence).mockImplementationOnce(
+      async (id: string, scenes: readonly Scene[]) => {
+        markStageDeleted(id);
+        return [...scenes];
+      },
+    );
+    expect(await save({ kind: 'structure' }, { kind: 'stage' })).toBe('stale-dropped');
+    expect(runtime.edits).toEqual([]);
+  });
+
+  it('does not send a page again when the delete lands while its conflict is read', async () => {
+    runtime.putScene(stageId, makeScene('scene-1', stageId));
+    const edited = { ...makeScene('scene-1', stageId), title: 'edited' } as Scene;
+    runtime.before = ({ kind }) => {
+      if (kind === 'scenes') markStageDeleted(stageId);
+    };
     const result = await saveStageDataIncremental(
-      stageId,
-      [{ kind: 'stage' }],
-      makeData(stageId),
-      stageDeletionEpoch(stageId),
-    );
-    expect(result).toBe('stale-dropped');
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-    expect(mutateDocument).not.toHaveBeenCalled();
-  });
-
-  it('re-checks the tombstone under the document lock (delete won the lock race)', async () => {
-    // The flush entered mutateDocument first; the delete completes while the
-    // flush waits for the per-stage lock. By the time the callback runs, the
-    // tombstone exists and the full-save fallback must not fire.
-    mutateDocument.mockImplementationOnce(
-      async (
-        id: string,
-        callback: (existing: undefined, store: typeof fakeStore) => Promise<unknown>,
-      ) => {
-        markStageDeleted(id);
-        return callback(undefined, fakeStore);
-      },
-    );
-    await saveStageDataIncremental(
-      stageId,
-      [{ kind: 'stage' }],
-      makeData(stageId),
-      stageDeletionEpoch(stageId),
-    );
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-    expect(fakeStore.putStage).not.toHaveBeenCalled();
-  });
-
-  it('re-checks immediately before the full-save write (lock-free fallback: delete lands during scene preparation)', async () => {
-    // Without Web Locks, mutateDocument degrades to running this callback
-    // lock-free: nothing serializes a delete against the awaits between the
-    // callback-entry check and the write. The write itself must re-check.
-    vi.mocked(preparePBLScenesForDocumentPersistence).mockImplementationOnce(
-      async (id: string, scenes: readonly Scene[]) => {
-        markStageDeleted(id);
-        return [...scenes];
-      },
-    );
-    await saveStageDataIncremental(
-      stageId,
-      [{ kind: 'structure' }],
-      makeData(stageId),
-      stageDeletionEpoch(stageId),
-    );
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-  });
-
-  it('re-checks immediately before each putScene on the incremental fast path', async () => {
-    // Lock-free existing is stale-non-null: the fast path stays incremental
-    // while a delete completes during preparation. No row may land.
-    mutateDocument.mockImplementationOnce(
-      async (
-        _stageId: string,
-        callback: (existing: unknown, store: typeof fakeStore) => Promise<unknown>,
-      ) => callback({ stage: makeData(stageId).stage, scenes: [], outline: undefined }, fakeStore),
-    );
-    vi.mocked(preparePBLScenesForDocumentPersistence).mockImplementationOnce(
-      async (id: string, scenes: readonly Scene[]) => {
-        markStageDeleted(id);
-        return [...scenes];
-      },
-    );
-    const data = { ...makeData(stageId), scenes: [makeScene('scene-1', stageId)] };
-    await saveStageDataIncremental(
       stageId,
       [{ kind: 'scene', sceneId: 'scene-1' }],
-      data,
-      stageDeletionEpoch(stageId),
-    );
-    expect(fakeStore.putScene).not.toHaveBeenCalled();
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-  });
-
-  it('drops the currentScene/chats tail when the delete wins during the document mutation', async () => {
-    // The tail writes run after mutateDocument returns; a delete that fenced
-    // the document write must also fence them, or the flush would resurrect
-    // the currentScene KV row and chat sessions the cascade just cleared.
-    mutateDocument.mockImplementationOnce(
-      async (
-        id: string,
-        callback: (existing: undefined, store: typeof fakeStore) => Promise<unknown>,
-      ) => {
-        markStageDeleted(id);
-        return callback(undefined, fakeStore);
-      },
-    );
-    const result = await saveStageDataIncremental(
-      stageId,
-      [{ kind: 'stage' }, { kind: 'currentScene' }, { kind: 'chats' }],
-      makeData(stageId),
+      { ...makeData(stageId), scenes: [edited] },
       stageDeletionEpoch(stageId),
     );
     expect(result).toBe('stale-dropped');
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
+    expect(runtime.count('scenes')).toBe(1);
+    expect(runtime.edits).toEqual([]);
+  });
+
+  it('drops the currentScene/chats tail when the delete wins during the save', async () => {
+    // The tail writes run after the edit; a delete that fenced it must also
+    // fence them, or the flush would resurrect the currentScene KV row and
+    // chat sessions the cascade just cleared.
+    whileReading(() => markStageDeleted(stageId));
+    expect(await save({ kind: 'stage' }, { kind: 'currentScene' }, { kind: 'chats' })).toBe(
+      'stale-dropped',
+    );
+    expect(runtime.edits).toEqual([]);
     expect(vi.mocked(saveCurrentScene)).not.toHaveBeenCalled();
     expect(vi.mocked(saveChatSessions)).not.toHaveBeenCalled();
   });
@@ -330,52 +293,33 @@ describe('deletion epochs (delete → restore straddles)', () => {
     // pre-delete in-flight round from a post-restore edit once the restore
     // lifts it. The epoch can — the delete bumped it, so the old capture is
     // permanently stale and must not rebuild the restored document.
-    mutateDocument.mockImplementationOnce(
-      async (
-        id: string,
-        callback: (existing: undefined, store: typeof fakeStore) => Promise<unknown>,
-      ) => {
-        markStageDeleted(id); // delete wins the race while the round awaits
-        unmarkStageDeleted(id); // server-copy restore lifts the deleted flag
-        return callback(undefined, fakeStore);
-      },
-    );
+    whileReading(() => {
+      markStageDeleted(stageId); // delete wins the race while the round awaits
+      unmarkStageDeleted(stageId); // server-copy restore lifts the deleted flag
+    });
     await saveStageDataIncremental(
       stageId,
       [{ kind: 'stage' }],
       makeData(stageId),
       stageDeletionEpoch(stageId),
     );
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-    expect(fakeStore.putStage).not.toHaveBeenCalled();
+    expect(runtime.edits).toEqual([]);
   });
 
   it('drops a pre-delete aggregate save after a same-id restore', async () => {
-    mutateDocument.mockImplementationOnce(
-      async (
-        id: string,
-        callback: (existing: undefined, store: typeof fakeStore) => Promise<unknown>,
-      ) => {
-        markStageDeleted(id);
-        unmarkStageDeleted(id);
-        return callback(undefined, fakeStore);
-      },
-    );
+    whileReading(() => {
+      markStageDeleted(stageId);
+      unmarkStageDeleted(stageId);
+    });
     await saveStageData(stageId, makeData(stageId), stageDeletionEpoch(stageId));
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
+    expect(runtime.edits).toEqual([]);
   });
 
   it('drops the currentScene/chats tail of a pre-delete round after a restore', async () => {
-    mutateDocument.mockImplementationOnce(
-      async (
-        id: string,
-        callback: (existing: undefined, store: typeof fakeStore) => Promise<unknown>,
-      ) => {
-        markStageDeleted(id);
-        unmarkStageDeleted(id);
-        return callback(undefined, fakeStore);
-      },
-    );
+    whileReading(() => {
+      markStageDeleted(stageId);
+      unmarkStageDeleted(stageId);
+    });
     const result = await saveStageDataIncremental(
       stageId,
       [{ kind: 'stage' }, { kind: 'currentScene' }, { kind: 'chats' }],
@@ -418,7 +362,7 @@ describe('deletion epochs (delete → restore straddles)', () => {
       makeData(stageId),
       stageDeletionEpoch(stageId),
     );
-    expect(fakeStore.saveDocument).toHaveBeenCalledOnce();
+    expect(runtime.stage(stageId).style).toBe('edited');
   });
 
   it('drops an explicitly stale captured epoch even while the stage is not deleted', async () => {
@@ -429,11 +373,10 @@ describe('deletion epochs (delete → restore straddles)', () => {
     unmarkStageDeleted(stageId);
     expect(isStageDeleted(stageId)).toBe(false);
     await saveStageDataIncremental(stageId, [{ kind: 'stage' }], makeData(stageId), staleEpoch);
-    expect(mutateDocument).not.toHaveBeenCalled();
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
+    expect(runtime.edits).toEqual([]);
 
     await saveStageData(stageId, makeData(stageId), staleEpoch);
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
+    expect(runtime.edits).toEqual([]);
   });
 
   it('tracks cascade in-flight separately from the deleted flag (re-marks preserve it)', () => {
@@ -508,38 +451,28 @@ describe('deletion epochs (delete → restore straddles)', () => {
 });
 
 describe('saveStageData vs deletion', () => {
+  const save = () => saveStageData(stageId, makeData(stageId), stageDeletionEpoch(stageId));
+
   it('drops the aggregate save for a deleted stage, reporting the drop', async () => {
     markStageDeleted(stageId);
-    const result = await saveStageData(stageId, makeData(stageId), stageDeletionEpoch(stageId));
-    expect(result).toBe('stale-dropped');
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
-    expect(mutateDocument).not.toHaveBeenCalled();
+    expect(await save()).toBe('stale-dropped');
+    expect(runtime.exchanges).toEqual([]);
   });
 
-  it('re-checks the tombstone under the document lock', async () => {
-    mutateDocument.mockImplementationOnce(
-      async (
-        id: string,
-        callback: (existing: undefined, store: typeof fakeStore) => Promise<unknown>,
-      ) => {
-        markStageDeleted(id);
-        return callback(undefined, fakeStore);
-      },
-    );
-    await saveStageData(stageId, makeData(stageId), stageDeletionEpoch(stageId));
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
+  it('checks again after reading the course', async () => {
+    whileReading(() => markStageDeleted(stageId));
+    expect(await save()).toBe('stale-dropped');
+    expect(runtime.edits).toEqual([]);
   });
 
-  it('re-checks immediately before the aggregate write (delete lands inside the runtime-lock window)', async () => {
-    vi.mocked(withRuntimeStorageSharedLock).mockImplementationOnce(
-      async (fn: () => Promise<unknown>) => {
-        markStageDeleted(stageId);
-        return fn();
-      },
-    );
-    await saveStageData(stageId, makeData(stageId), stageDeletionEpoch(stageId));
-    expect(fakeStore.saveDocument).not.toHaveBeenCalled();
+  it('writes neither the reading position nor the chats of a course deleted while its edit is on the way', async () => {
+    runtime.after = ({ kind }) => {
+      if (kind === 'edit') markStageDeleted(stageId);
+    };
+    expect(await save()).toBe('stale-dropped');
+    expect(runtime.edits).toHaveLength(1);
     expect(vi.mocked(saveCurrentScene)).not.toHaveBeenCalled();
+    expect(vi.mocked(saveChatSessions)).not.toHaveBeenCalled();
   });
 });
 

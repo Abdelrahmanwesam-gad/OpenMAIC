@@ -1174,6 +1174,15 @@
     "renameFailed": "Không đổi được tên lớp học",
     "deleteFailed": "Không xóa được lớp học",
     "saveRefused": "Thay đổi chưa được lưu: bạn không có quyền chỉnh sửa bài học này.",
+    "pageConflict": {
+      "changed": "Trang {{page}} cũng đã được sửa ở nơi khác. Giữ bản nào?",
+      "useMine": "Bản của tôi",
+      "useTheirs": "Bản kia",
+      "removedHere": "Trang {{page}} bạn đã xóa vừa được sửa ở nơi khác. Vẫn xóa?",
+      "removedThere": "Trang {{page}} đã bị xóa ở nơi khác. Giữ bản của bạn?",
+      "remove": "Xóa",
+      "keep": "Giữ lại"
+    },
     "searchPlaceholder": "Tìm bài học…",
     "searchAriaLabel": "Tìm bài học",
     "clearSearch": "Xóa",
