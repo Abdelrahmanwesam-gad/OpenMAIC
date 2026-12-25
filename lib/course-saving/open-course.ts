@@ -1,16 +1,22 @@
 /** The savers (`savers.ts`) over the stage store. */
 import { recordAgentChange } from '@/lib/edit/course-edit';
 import { applyKnownMediaAllocations } from '@/lib/media/reconcile-scene-media';
-import { flushStageSave, markStagePersistenceDirty, useStageStore } from '@/lib/store/stage';
+import {
+  flushStageSave,
+  markStagePersistenceDirty,
+  saveCourseLeftBehind,
+  useStageStore,
+} from '@/lib/store/stage';
 import type { Scene } from '@/lib/types/stage';
-import { isStageDeleted } from '@/lib/utils/deleted-stages';
+import { isStageWriteStale, stageDeletionEpoch } from '@/lib/utils/deleted-stages';
 
 import type { CourseContent, CourseOutlineState } from './course-edit-plan';
 import { CourseSaver, type CourseSource, type PageConflict } from './course-saver';
-import { courseSaver, setCourseSaver } from './savers';
+import { courseSaver, recordQuestion, setCourseSaver } from './savers';
 
 /** The prompt is loaded when there is something to ask. */
 function askAbout(conflict: PageConflict): void {
+  recordQuestion(conflict.saver);
   void import('./page-conflict-notice')
     .then((module) => module.askAboutPage(conflict))
     .catch(() => undefined);
@@ -134,9 +140,13 @@ export async function saveAfterChoice(conflict: PageConflict): Promise<void> {
     await flushStageSave().catch(() => undefined);
     return;
   }
-  await saver.save(
-    source,
-    { pages: new Set([sceneId]), structure, stage: false, outline: false },
-    () => isStageDeleted(saver.stageId),
-  );
+  const epoch = stageDeletionEpoch(saver.stageId);
+  await saveCourseLeftBehind(saver.stageId, async () => {
+    await saver.save(
+      source,
+      { pages: new Set([sceneId]), structure, stage: false, outline: false },
+      () => isStageWriteStale(saver.stageId, epoch),
+    );
+    return true;
+  });
 }

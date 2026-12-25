@@ -16,7 +16,7 @@ import type { SceneOutline } from '@/lib/types/generation';
 import { createLogger } from '@/lib/logger';
 import { useCanvasStore } from '@/lib/store/canvas';
 import { useSettingsStore } from '@/lib/store/settings';
-import { courseSaver } from '@/lib/course-saving/savers';
+import { awaitsChoice, courseSaver } from '@/lib/course-saving/savers';
 import type { StageManifest } from '@/lib/workbench/stage-freshness';
 import { applyGeneratedAgentsToRegistry } from '@/lib/orchestration/registry/store';
 import { migrateScene } from '@/lib/edit/slide-schema';
@@ -818,8 +818,23 @@ function leaveCourse(): void {
   const snapshot = persistenceSnapshot(state);
   const epoch = stageDeletionEpoch(stageId);
   const left: LeftCourse = { saver: courseSaver(stageId) };
+  void saveCourseLeftBehind(stageId, async (attempt) => {
+    const result = await persistDirtySnapshot(stageId, dirty, snapshot, epoch, left);
+    // Only the chats can be left over; they have their own copy on this device.
+    return typeof result === 'string' || result.size === 0 || attempt > 1;
+  });
+}
+
+/**
+ * Save a course that is not on screen: `save` is called again until it says that
+ * it is done or the server refuses. The page asks before it closes meanwhile.
+ */
+export function saveCourseLeftBehind(
+  stageId: string,
+  save: (attempt: number) => Promise<boolean>,
+): Promise<void> {
   departingSaves += 1;
-  void trackWholeDocumentSave(stageId, saveDepartingCourse(stageId, dirty, snapshot, epoch, left))
+  return trackWholeDocumentSave(stageId, untilSaved(save))
     .catch((error) => {
       log.error(`Changes of course ${stageId} were not saved after it was left:`, error);
       noticeIfRefused(stageId, error);
@@ -835,20 +850,11 @@ function isRefused(error: unknown): boolean {
   return error.status < 500 && ![408, 409, 429].includes(error.status);
 }
 
-async function saveDepartingCourse(
-  stageId: string,
-  dirty: ReadonlyMap<string, PendingEntry>,
-  snapshot: StagePersistenceSnapshot,
-  capturedEpoch: number,
-  left: LeftCourse,
-): Promise<void> {
+async function untilSaved(save: (attempt: number) => Promise<boolean>): Promise<void> {
   let delayMs = DEPARTING_STAGE_RETRY_DELAY_MS;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const result = await persistDirtySnapshot(stageId, dirty, snapshot, capturedEpoch, left);
-      if (typeof result === 'string' || result.size === 0) return;
-      // Only the chats can be left over; they have their own copy on this device.
-      if (attempt > 1) return;
+      if (await save(attempt)) return;
     } catch (error) {
       if (isRefused(error) || attempt >= DEPARTING_STAGE_MAX_ATTEMPTS) throw error;
     }
@@ -1658,8 +1664,7 @@ function roundWritesWholeDocument(round: FlushRound): boolean {
 export function writePendingChangesForUnload(): boolean {
   const stageId = pendingStageId;
   // A page waits for the user to choose a version, or a course left behind is still being saved.
-  const conflicted =
-    departingSaves > 0 || (!!stageId && (courseSaver(stageId)?.conflicts.size ?? 0) > 0);
+  const conflicted = departingSaves > 0 || awaitsChoice();
   if (!stageId || pendingChanges.size === 0) return conflicted;
   const state = useStageStore.getState();
   if (state.stage?.id !== stageId) return conflicted;
