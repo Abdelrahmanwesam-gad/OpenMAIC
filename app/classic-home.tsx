@@ -1996,6 +1996,8 @@ function ClassroomCard({
   onClick: () => void;
 }) {
   const { t } = useI18n();
+  // The server refuses every change to a course another owner has.
+  const own = classroom.isOwner !== false;
   const thumbRef = useRef<HTMLDivElement>(null);
   const [thumbWidth, setThumbWidth] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -2061,7 +2063,7 @@ function ClassroomCard({
           onClick();
       }}
       onClick={confirmingDelete ? undefined : onClick}
-      draggable={!mobile && !confirmingDelete && !editing && !pendingCourse}
+      draggable={!mobile && !confirmingDelete && !editing && !pendingCourse && own}
       onDragStart={(e) => {
         e.dataTransfer.setData('text/stage-id', classroom.id);
         e.dataTransfer.effectAllowed = 'move';
@@ -2135,7 +2137,7 @@ function ClassroomCard({
 
         {/* Delete — top-right, only on hover */}
         <AnimatePresence>
-          {!mobile && !confirmingDelete && (
+          {!mobile && !confirmingDelete && own && (
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -2242,7 +2244,7 @@ function ClassroomCard({
             <TooltipTrigger asChild>
               <p
                 className="font-medium text-[15px] truncate text-foreground/90 min-w-0 cursor-text"
-                onDoubleClick={pendingCourse ? undefined : startRename}
+                onDoubleClick={pendingCourse || !own ? undefined : startRename}
               >
                 {classroom.name}
               </p>
@@ -2289,7 +2291,7 @@ function ClassroomCard({
           </div>
         </div>
       )}
-      {mobile && !confirmingDelete && (
+      {mobile && !confirmingDelete && own && (
         <div className="home-mobile-card-actions" onClick={(event) => event.stopPropagation()}>
           <DropdownMenu
             onOpenChange={(open) => {
