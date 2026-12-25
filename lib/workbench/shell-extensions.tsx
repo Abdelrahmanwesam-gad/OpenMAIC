@@ -129,6 +129,18 @@ export interface WorkbenchShellMessage {
   readonly text: string;
 }
 
+/** Host content on the classic home. Every place is empty by default. */
+export interface ClassicHomeExtensions {
+  /** Fixed at the top left, such as a link to the host's site. Not on phones. */
+  readonly corner?: ReactNode;
+  /** In the top tools, after the theme, such as a balance. */
+  readonly tools?: ReactNode;
+  /** At the end of the logo. */
+  readonly badge?: ReactNode;
+  /** In place of the footer line. Phones have no footer. */
+  readonly footer?: ReactNode;
+}
+
 export interface WorkbenchShellExtensions {
   /**
    * Built-in entries to leave out. Only the buttons, links and menu items go: it
@@ -175,6 +187,8 @@ export interface WorkbenchShellExtensions {
   readonly identity?: WorkbenchShellIdentity;
   /** Content under the home composer, such as a featured-course strip. */
   readonly homeSection?: ReactNode;
+  /** Content on the classic home, the home page while the workspace is off. */
+  readonly classicHome?: ClassicHomeExtensions;
   /**
    * Beside the built-in actions in the header of an open course, on the
    * standalone classroom page and in the workspace.
@@ -227,6 +241,7 @@ export function mergeWorkbenchShellExtensions(
     accountBadge: inner.accountBadge ?? outer.accountBadge,
     identity: inner.identity ?? outer.identity,
     homeSection: inner.homeSection ?? outer.homeSection,
+    classicHome: { ...outer.classicHome, ...inner.classicHome },
     courseActions: inner.courseActions ?? outer.courseActions,
     sceneActions: inner.sceneActions ?? outer.sceneActions,
     messageActions: inner.messageActions ?? outer.messageActions,

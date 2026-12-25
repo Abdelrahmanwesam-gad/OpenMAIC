@@ -495,6 +495,17 @@ const extensions = {
 
 The code is the one your own hook refused with. Its sentence comes from `errorSentences`.
 
+While the workspace is off, the home page is the classic one. It shows the logo and name of
+your brand (`BrandProvider` from `@/lib/brand/brand-context`) and has places of its own in
+`classicHome`:
+
+| Name | Where |
+|---|---|
+| `corner` | The top left corner, such as a link to your site. Not on phones |
+| `tools` | The top tools, after the theme, such as a balance |
+| `badge` | The end of the logo |
+| `footer` | In place of the footer line. Phones have no footer |
+
 **`host/proxy.ts`** runs before the anonymous owner is established and before
 `ACCESS_CODE` is checked. Return
 
